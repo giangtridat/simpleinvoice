@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SimpleInvoice
 
-## Getting Started
+Invoicing web application built for the 101 Digital Web Engineer Assessment (v2.2.4) with a banking-grade security posture.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · axios · @tanstack/react-query · zustand · dayjs · jose · Vitest + React Testing Library · Playwright · pnpm
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+cp .env.example .env.local   # then fill in the sandbox credentials
+pnpm dev                     # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Required environment variables are documented in [.env.example](.env.example). Secrets are read only on the server — nothing sensitive ever reaches the browser bundle.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Architecture (BFF)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The browser only talks to this app's own `/api/*` route handlers. The server performs the OAuth2 token exchange with the 101 Digital identity server, stores `access_token` + `org_token` inside an **encrypted (JWE), httpOnly, SameSite cookie**, and proxies all invoice-service calls. Tokens never reach the client.
 
-## Learn More
+See [docs/TECHNICAL.md](docs/TECHNICAL.md) for the full technical reference
+(stack, layers, sequence diagrams, security model) and [plan.md](plan.md) for the
+delivery roadmap. Per-feature docs live in [docs/features/](docs/features/).
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command                                        | Purpose                                                          |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| `pnpm dev` / `pnpm build` / `pnpm start`       | Run / build the app                                              |
+| `pnpm typecheck` · `pnpm lint` · `pnpm format` | Static quality gates                                             |
+| `pnpm test` · `pnpm test:coverage`             | Unit tests (Vitest + RTL)                                        |
+| `pnpm test:e2e`                                | Playwright E2E — Chromium/Firefox/WebKit × desktop/tablet/mobile |
+| `pnpm security:scan`                           | Scan the repo for hardcoded credentials                          |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Project structure
 
-## Deploy on Vercel
+```
+src/
+├── app/            # App Router routes + BFF route handlers
+├── components/     # Atomic design: atoms / molecules / organisms / templates
+├── constants/      # Grouped constants
+├── helpers/        # Pure utility functions
+├── hooks/          # Custom React hooks
+├── libs/           # api-handler (browser), upstream-client (server-only), logger, security-headers
+├── proxy.ts        # Route protection gate + per-request CSP nonce (Next 16 proxy)
+├── page-actions/   # Per-screen actions + react-query hooks
+├── shared/type.ts  # Cross-cutting types
+└── styles/
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Development workflow (Claude Code)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+This repo ships an agentic development setup under [.claude/](.claude/): a security guard hook (blocks secret access & dangerous commands), an end-of-task secret scan, a security checklist applied to every task, and three agents — `hermes` (implementation), `code-reviewer` (independent review), `pentest` (local security probing). Conventions live in [CLAUDE.md](CLAUDE.md).
