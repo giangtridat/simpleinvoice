@@ -14,11 +14,19 @@ import type { SessionPayload } from "@/shared/type";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-/** Reads a required server env var, throwing a redacted error if it is missing. */
+/**
+ * The upstream is unreachable/erroring, or the server is MISCONFIGURED (a missing
+ * env var). Distinct from a credential failure so the client gets "service
+ * unavailable" (503) instead of the misleading "invalid credentials". Defined
+ * here so config resolution and HTTP both classify config problems the same way.
+ */
+export class UpstreamUnavailableError extends Error {}
+
+/** Reads a required server env var; a missing one is a config problem (→ 503). */
 function requireServerEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
-    throw new Error(`Missing required server environment variable: ${name}`);
+    throw new UpstreamUnavailableError(`Missing required server env var: ${name}`);
   }
   return value;
 }
@@ -31,6 +39,16 @@ export function getAuthBaseUrl(): string {
 /** 101 Digital API gateway base URL — membership-service and invoice-service. */
 export function getApiBaseUrl(): string {
   return requireServerEnv("API_BASE_URL");
+}
+
+/** OAuth2 client id (sandbox app credential). */
+export function getClientId(): string {
+  return requireServerEnv("CLIENT_ID");
+}
+
+/** OAuth2 client secret (sandbox app credential) — server-only. */
+export function getClientSecret(): string {
+  return requireServerEnv("CLIENT_SECRET");
 }
 
 /**

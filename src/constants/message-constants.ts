@@ -9,6 +9,7 @@
  *  - `code` is stable and machine-usable (logging, tests, client branching);
  *    `message` is the human text and may be localised later without touching code.
  */
+import { HTTP_STATUS } from "./http-constants";
 
 export const ERROR_CODES = {
   UNKNOWN: "UNKNOWN",
@@ -46,6 +47,21 @@ export const SUCCESS_MESSAGES = {
   LOGGED_OUT: "You have been signed out.",
 } as const;
 
+/** Minimum password length enforced by client + server validation. */
+export const MIN_PASSWORD_LENGTH = 6;
+
+/**
+ * Per-field validation messages. These live here (not inline) because they are
+ * returned by the BFF in the error response `fields` — i.e. API-surfaced,
+ * security-relevant copy, same class as ERROR_MESSAGES. Static presentational
+ * labels (field labels, button text, page titles) stay inline in their component.
+ */
+export const VALIDATION_MESSAGES = {
+  USERNAME_REQUIRED: "Username is required.",
+  PASSWORD_REQUIRED: "Password is required.",
+  PASSWORD_TOO_SHORT: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+} as const;
+
 export function getErrorMessage(code: ErrorCode): string {
   return ERROR_MESSAGES[code] ?? ERROR_MESSAGES.UNKNOWN;
 }
@@ -53,19 +69,19 @@ export function getErrorMessage(code: ErrorCode): string {
 /** Maps an upstream/HTTP status onto a safe error code for the BFF normalizer. */
 export function errorCodeForHttpStatus(status: number | undefined): ErrorCode {
   switch (status) {
-    case 400:
-    case 422:
+    case HTTP_STATUS.BAD_REQUEST:
+    case HTTP_STATUS.UNPROCESSABLE_ENTITY:
       return ERROR_CODES.VALIDATION_FAILED;
-    case 401:
+    case HTTP_STATUS.UNAUTHORIZED:
       return ERROR_CODES.UNAUTHENTICATED;
-    case 403:
+    case HTTP_STATUS.FORBIDDEN:
       return ERROR_CODES.FORBIDDEN;
-    case 404:
+    case HTTP_STATUS.NOT_FOUND:
       return ERROR_CODES.NOT_FOUND;
-    case 429:
+    case HTTP_STATUS.TOO_MANY_REQUESTS:
       return ERROR_CODES.RATE_LIMITED;
     default:
-      if (status && status >= 500) {
+      if (status && status >= HTTP_STATUS.INTERNAL_SERVER_ERROR) {
         return ERROR_CODES.UPSTREAM_UNAVAILABLE;
       }
       return status ? ERROR_CODES.UNKNOWN : ERROR_CODES.NETWORK_ERROR;

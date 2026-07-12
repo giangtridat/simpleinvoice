@@ -15,11 +15,15 @@ describe("message registry", () => {
   });
 
   it("maps HTTP statuses to safe error codes", () => {
+    expect(errorCodeForHttpStatus(400)).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(errorCodeForHttpStatus(422)).toBe(ERROR_CODES.VALIDATION_FAILED);
     expect(errorCodeForHttpStatus(401)).toBe(ERROR_CODES.UNAUTHENTICATED);
     expect(errorCodeForHttpStatus(403)).toBe(ERROR_CODES.FORBIDDEN);
-    expect(errorCodeForHttpStatus(422)).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(errorCodeForHttpStatus(404)).toBe(ERROR_CODES.NOT_FOUND);
     expect(errorCodeForHttpStatus(429)).toBe(ERROR_CODES.RATE_LIMITED);
+    expect(errorCodeForHttpStatus(500)).toBe(ERROR_CODES.UPSTREAM_UNAVAILABLE);
     expect(errorCodeForHttpStatus(503)).toBe(ERROR_CODES.UPSTREAM_UNAVAILABLE);
+    expect(errorCodeForHttpStatus(418)).toBe(ERROR_CODES.UNKNOWN); // unmapped 4xx
     expect(errorCodeForHttpStatus(undefined)).toBe(ERROR_CODES.NETWORK_ERROR);
   });
 

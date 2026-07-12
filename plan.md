@@ -1,8 +1,9 @@
 # SimpleInvoice — Project Plan
 
-> Requirements source: `docs/Assessment Project.docx` (v2.2.4) + Postman collection/environment
-> (`docs/SimpleInvoice_101Digital.postman_collection.json`). This is the 101 Digital Web
-> Engineer Assessment — build an invoicing web app to a banking security standard.
+> Requirements source: `../docs/Assessment Project.docx` (v2.2.4) + Postman collection/environment
+> (`../docs/SimpleInvoice_101Digital.postman_collection.json`, in the parent folder — not inside
+> this repo). This is the 101 Digital Web Engineer Assessment — build an invoicing web app to a
+> banking security standard.
 
 ## 1. Goals & assessment criteria
 
@@ -83,8 +84,9 @@ Browser ──(httpOnly cookie, JWE)──▶ Next.js Route Handlers (/api/*) �
 - [x] Server-only enforcement of the upstream client via a `server-only` import
       (`src/libs/upstream-client.ts`) — build fails if pulled into the browser bundle.
 - [x] Generic client-facing errors (`toApiError` maps by status; never forwards upstream text).
-- [ ] Server-side validation on every endpoint (Phase 2–3).
-- [ ] Rate limiting on `/api/auth/login` + audit logging via `logger.audit` (Phase 2).
+- [x] Rate limiting on `/api/auth/login` (per-IP + global backstop) + audit logging via `logger.audit` (Phase 1).
+- [x] CSRF same-origin check on state-changing POSTs (login/logout).
+- [ ] Server-side validation on every endpoint — done for auth (Phase 1); invoices in Phase 2–3.
 
 ## 5. Delivery roadmap
 
@@ -96,16 +98,20 @@ browser/server split axios clients (server-only upstream client); `/api/health`
 probe; env template; Vitest/Playwright config; Claude setup (hooks, agents,
 checklist, lessons-learned).
 
-### Phase 1 — Session & Auth (est. 1 session)
+### Phase 1 — Session & Auth ✅ (done)
 
-- `src/libs/session.ts`: encrypt/decrypt JWE, get/set/clear the session cookie.
-- `src/libs/rate-limit.ts`: in-memory sliding window for login.
+- `src/libs/session-crypto.ts` + `session.ts`: JWE encrypt/decrypt (jose) + cookie wiring.
+- `src/libs/rate-limit.ts`: sliding window, per-IP + global backstop, memory-bounded.
+- `src/libs/auth-service.ts` (server-only): token exchange + `/users/me`; distinguishes
+  bad-credential (AuthError→401) from upstream/config error (UpstreamUnavailableError→503).
+- `src/libs/request-security.ts`: same-origin CSRF check + client IP.
 - Route handlers: `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session`.
-- UI: atoms (Button, TextInput, Label, Alert) → molecules (FormField) →
-  organisms (LoginForm) → templates (AuthLayout) → page `/login`.
-- Client validation (required, min length) + server validation.
-- Unit tests: session lib, validation, LoginForm; login via page-actions + react-query mutation.
-- **Gate:** code-reviewer APPROVE + pentest token-exposure/authN items pass.
+- UI: atoms (Button, TextInput, Label, Alert) → molecule (FormField) →
+  organism (LoginForm) → template (AuthLayout) → page `/login`; react-query provider.
+- Client + server validation (shared `validateLoginInput`).
+- Unit tests (75 total): session crypto, rate-limit, request-security, validation, auth-service,
+  message registry, LoginForm, SessionSync, **the proxy gate, and all three route handlers**.
+- **Gate:** code-reviewer APPROVE (after fixing 2 MAJOR rate-limit findings) + pentest SAFE TO SHIP.
 
 ### Phase 2 — Invoice List (1–1.5 sessions)
 
@@ -174,3 +180,37 @@ checklist, lessons-learned).
   to login. No refresh token appears in the spec — re-login is treated as acceptable.
 - **Actual response shape** of invoice-service may differ from the doc — Phase 2 begins by
   calling the real API and finalizing the types in `src/shared/type.ts`.
+
+## 9. Scalability roadmap (apply as the app grows — NOT before it's needed)
+
+The Phase 0/1 foundation scales well (BFF two-client boundary, stateless JWE session,
+domain-grouped constants, structured logger). The remaining scale work is
+duplication-removal that should land _when the second invoice endpoint/feature appears_,
+not speculatively now:
+
+- **Route-handler composition** — a thin `defineRoute`/`withCsrf`/`withRateLimit`/`withValidation`
+  wrapper so every `/api/*` enforces the security order without copy-paste. Must preserve the
+  login `INVALID_CREDENTIALS` exception (see `.claude/memory/authentication.md`). Build it when
+  the 2nd invoice route lands (once there are 3 real examples).
+- **Service layer** — one `callUpstream()` (central timeout/error-normalization/logging) + a
+  module per upstream (`libs/services/invoice-service.ts`). Parse responses by **schema**, not
+  hand-narrowing like `extractMembership`.
+- **Schema validation (zod)** for the invoice form (positive amounts, dates via dayjs,
+  cross-field `dueDate ≥ invoiceDate`), shared client+server with `z.infer` types. Not worth it
+  for 2-field login; worth it for the invoice form.
+- **react-query at scale** — a query-key factory (`invoiceKeys.list(params)`), `keepPreviousData`
+  for pagination, targeted invalidation on create.
+- **Types** — co-locate feature types (`Invoice`, `InvoiceListParams`) with the feature; keep
+  cross-cutting types in `shared/type.ts`.
+- **Observability** — a request/correlation id generated in `proxy.ts`, threaded into the logger
+  and returned as `X-Request-Id`. (No distributed tracing — overkill here.)
+- **Test infra** — a `renderWithProviders` helper + MSW for network-level BFF mocking + simple
+  payload factories, once the API surface grows.
+- **Rate-limit → Redis** — the `checkRateLimit(key)` interface is stable; swapping the in-memory
+  map for Redis is a body change (make the signature async at that point).
+- **Folder structure** — introduce per-feature subfolders inside each layer
+  (`organisms/invoices/`, `page-actions/invoices/`) when the 2nd feature arrives; revisit a full
+  `features/*` slice only at ~3 features.
+
+**Explicitly avoided as over-engineering now:** full feature-slice architecture, forcing zustand
+before there is shared UI state, `@t3-oss/env`, a DI container, OpenTelemetry.

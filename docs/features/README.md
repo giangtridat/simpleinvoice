@@ -22,4 +22,4 @@ Use `_TEMPLATE.md` as the starting point. Add an index line below when you add a
 
 ## Index
 
-_None yet._
+- [authentication.md](authentication.md) — Login / logout / session (Phase 1, done).

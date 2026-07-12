@@ -42,3 +42,22 @@ export function toApiError(error: unknown): ApiErrorResponse {
 
   return { error: { code, message: getErrorMessage(code) } };
 }
+
+/**
+ * For BROWSER code: extracts the safe, server-provided message (and any per-field
+ * errors) from a failed BFF call. Our BFF already returns generic messages from
+ * the registry, so we surface those; otherwise fall back to `toApiError`.
+ */
+export function parseBffError(error: unknown): {
+  message: string;
+  fields?: Record<string, string>;
+} {
+  if (error instanceof AxiosError) {
+    const body = error.response?.data as
+      { error?: { message?: string }; fields?: Record<string, string> } | undefined;
+    if (body?.error?.message) {
+      return { message: body.error.message, fields: body.fields };
+    }
+  }
+  return { message: toApiError(error).error.message };
+}

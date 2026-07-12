@@ -36,7 +36,7 @@ Automated hooks (see `.claude/settings.json`): PreToolUse blocks reading/modifyi
 - **Validation:** every input is validated on the server (route handler); client-side validation is UX only.
 - **Logging:** only through `src/libs/logger.ts` (auto-redacts tokens/passwords). Login / invoice-creation events → `logger.audit`.
 - **Headers:** never loosen the security headers/CSP in `next.config.ts` without the user's explicit approval.
-- **User-facing messages & error codes:** every message shown to the user and every error code lives in `src/constants/message-constants.ts` (the single source of truth). Never hardcode a user-facing string in a component/page-action/route handler — add or reference a code there. Messages must stay generic (no upstream/internal detail, no user enumeration).
+- **Error codes & messages:** every error code and every **error/validation/success message** (the API-surfaced, security-relevant copy) lives in `src/constants/message-constants.ts`. Route handlers/page-actions must never hardcode these, and they must stay generic (no upstream/internal detail, no user enumeration). Static presentational labels (field labels, button text, page titles) may live inline in their component.
 
 ## Architecture & directory structure
 
@@ -48,8 +48,9 @@ src/
 │   ├── molecules/      #   compositions of atoms (FormField, SearchBox, Pagination)
 │   ├── organisms/      #   complete UI blocks (InvoiceTable, LoginForm, InvoiceCreateForm)
 │   └── templates/      #   page layout frames (AuthLayout, DashboardLayout)
-├── constants/          # Constants grouped by domain (app-constants, cookie-constants,
-│                       #   message-constants = error codes + user-facing messages, ...)
+├── constants/          # Constants grouped by domain — app-constants, cookie-constants,
+│                       #   http-constants (HTTP_STATUS), message-constants (error codes +
+│                       #   error/validation/success messages). No magic numbers/strings inline.
 ├── helpers/            # Reusable pure functions (money formatting, dates via dayjs)
 ├── hooks/              # Custom hooks (use-click-outside, use-debounce, ...)
 ├── libs/               # Shared logic: api-handler (browser axios), upstream-client

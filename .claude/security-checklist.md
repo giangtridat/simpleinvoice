@@ -49,7 +49,7 @@
 - [ ] `/api/auth/login` is rate limited.
 - [ ] State-changing POST endpoints have CSRF defense (same-origin `Origin`/`Referer` check and/or CSRF token), not `SameSite=Lax` alone. See `.claude/memory/authentication.md`.
 - [ ] Login error messages are generic ("Invalid credentials") — never reveal whether a user exists.
-- [ ] Every user-facing message/error code comes from `src/constants/message-constants.ts` (no hardcoded strings); messages leak no upstream/internal detail.
+- [ ] Every error code and error/validation/success message (API-surfaced copy) comes from `src/constants/message-constants.ts`; messages leak no upstream/internal detail (static UI labels may be inline).
 
 ## 8. Dependencies
 

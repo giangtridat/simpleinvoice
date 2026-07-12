@@ -33,3 +33,12 @@ export const INVOICE_LIST_DEFAULTS = {
 export const INVOICE_STATUSES = ["Draft", "Submitted", "Overdue", "Paid"] as const;
 
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
+/**
+ * localStorage key used to broadcast auth events across tabs. Writing to it
+ * fires a `storage` event in OTHER tabs of the same origin, so a logout in one
+ * tab can log the others out. The value carries only "logout"/"login" + a
+ * timestamp — never any token.
+ */
+export const AUTH_SYNC_STORAGE_KEY = "si-auth-sync";
+export const AUTH_SYNC_EVENTS = { LOGOUT: "logout", LOGIN: "login" } as const;

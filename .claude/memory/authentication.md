@@ -3,8 +3,33 @@
 > One file per feature. Distilled knowledge for Claude's future tasks. No secrets.
 > Update in place; delete what becomes wrong.
 
-- **Status:** Planned (Phase 1) — not yet implemented
-- **Docs:** `docs/features/authentication.md` (to be written when built)
+- **Status:** Implemented (Phase 1) — login/logout/session + JWE session + rate limit + CSRF. Real end-to-end login needs sandbox creds in `.env.local`.
+- **Docs:** `docs/features/authentication.md`
+
+## Resolved in Phase 1 (how the traps were handled)
+
+- ✅ Login-error trap: `login/route.ts` returns `INVALID_CREDENTIALS` explicitly in the catch (NOT via `toApiError`). Verified by test + curl.
+- ✅ Upstream vs credential errors: `auth-service` throws `AuthError` (upstream 400/401/403) → 401 INVALID_CREDENTIALS, or `UpstreamUnavailableError` (5xx/network/missing env) → 503 UPSTREAM_UNAVAILABLE. Both generic (no enumeration).
+- ✅ CSRF: `isSameOrigin` (request-security.ts) applied to POST login+logout → 403 on cross-origin. GET /session doesn't need it (safe method).
+- ✅ Rate limit: per-IP (10/15min) + GLOBAL backstop (200/15min) so spoofing `X-Forwarded-For` (untrusted, leftmost) can't enable unlimited attempts; memory bounded (evict empty keys + cap). See [[lessons-learned]] L7.
+- ✅ Session cookie maxAge derived from `expires_in` via `buildSessionCookieOptions`, clamped to 1h cap.
+- ✅ Proxy VALIDATES the session (decrypts via `openSession`) — NOT existence-only. An expired/forged cookie → treated as unauthenticated AND cleared (`cookies.delete`), which fixes the `/login ↔ /invoices` redirect loop a stale cookie used to cause. `jose` runs in the Node proxy runtime (verified: a valid cookie renders /invoices).
+- ✅ Landing page `src/app/invoices/page.tsx` exists (Phase-1 shell: header + user + Sign out + empty state; real list = Phase 2). Login/`/`/proxy all redirect here — it must always exist so login doesn't land on 404.
+- ✅ Logout UX: `LogoutButton` (organism) in `DashboardLayout` → `POST /api/auth/logout` → `router.replace('/login')`. This is the only way back to /login once logged in.
+- ✅ Multi-tab sync (BOTH directions): `SessionSync` organism, two variants:
+  `protected` in `DashboardLayout` (logout elsewhere → this tab → /login) and
+  `guest` in `AuthLayout`/`/login` (login elsewhere → this tab → /invoices). Uses a
+  `localStorage` `storage` event (`AUTH_SYNC_STORAGE_KEY`, values `login`/`logout` +
+  timestamp, NO token) for immediate sync + a `/api/auth/session` re-check on focus
+  as fallback. Note: `storage` events fire only in OTHER tabs, so the acting tab
+  redirects via its own router (LoginForm/LogoutButton), no double-trigger. Not a
+  token-leak fix — it's correct display/UX for a banking app.
+
+## ⚠️ TRAP — the landing page must exist
+
+`APP_ROUTES.INVOICE_LIST` (`/invoices`) is the redirect target from `/`, the proxy
+(valid session on /login), and login success. If that route doesn't exist, EVERY
+logged-in user hits a 404 with no way back to /login. Keep a real page there.
 
 ## What it does
 
@@ -13,15 +38,17 @@ username/password for an `access_token`, then fetching the user's `org_token`.
 Both tokens are stored ONLY server-side inside a JWE-encrypted `si_session`
 cookie. The browser never sees a token.
 
-## Planned key files
+## Key files (implemented)
 
-- `src/app/api/auth/login/route.ts` — BFF login endpoint (POST)
-- `src/app/api/auth/logout/route.ts` — clears the session cookie
-- `src/app/api/auth/session/route.ts` — returns `{ user }` (no tokens)
-- `src/libs/session.ts` — JWE encrypt/decrypt + get/set/clear cookie (`jose`)
-- `src/libs/rate-limit.ts` — in-memory sliding window for login
-- `src/libs/upstream-client.ts` — server-only axios to WSO2 + gateway (exists)
-- `src/components/organisms/login-form.tsx`, `templates/auth-layout.tsx`, `app/login/page.tsx`
+- `src/app/api/auth/{login,logout,session}/route.ts` — BFF endpoints
+- `src/libs/session-crypto.ts` (pure JWE) + `session.ts` (cookie wiring, server-only)
+- `src/libs/auth-service.ts` — token exchange + /users/me (server-only)
+- `src/libs/upstream-client.ts` — server-only axios + ALL upstream env getters
+  (base URLs + client id/secret), which throw `UpstreamUnavailableError` on a
+  missing var (config problem → 503, NOT a credential failure — see [[lessons-learned]] L8)
+- `src/libs/rate-limit.ts`, `request-security.ts` (CSRF + client IP)
+- UI: `components/organisms/{login-form,logout-button}.tsx`,
+  `templates/{auth-layout,dashboard-layout}.tsx`, `app/{login,invoices}/page.tsx`
 
 ## Upstream / API behavior & quirks
 
@@ -74,17 +101,13 @@ the wrong message.
   (never log the password or tokens — logger auto-redacts, but don't interpolate them).
 - Logout must clear the cookie (maxAge=0) so the token can't be reused.
 
-## CSRF decision (must resolve before shipping state-changing POSTs)
+## CSRF — resolved (Phase 1) + future options
 
-State-changing BFF endpoints (`POST /api/auth/login`, `POST /api/invoices`) need
-CSRF defense beyond the cookie. Baseline is `SameSite=Lax` (blocks cross-site
-cookie on POST/fetch), but for banking add at least ONE of:
-
-- verify `Origin`/`Referer` is same-origin on every state-changing handler, and/or
-- a CSRF token (double-submit) for the POST forms.
-  Also consider `SameSite=Strict` for the session cookie and the `__Host-` cookie
-  prefix (requires `Secure` always → only viable over HTTPS, not local http dev).
-  Decide this in Phase 1; don't ship POST handlers without it.
+DONE: `SameSite=Lax` + a same-origin `Origin`/`Referer` check (`isSameOrigin`) on
+every state-changing POST (login, logout) → 403 cross-origin. Apply the same to
+`POST /api/invoices` in Phase 3.
+Future hardening (optional): a double-submit CSRF token, `SameSite=Strict`, and the
+`__Host-` cookie prefix (requires `Secure` always → HTTPS only, not local http dev).
 
 ## Gotchas / traps
 
@@ -92,9 +115,13 @@ cookie on POST/fetch), but for banking add at least ONE of:
   401 → client redirects to `/login`. Re-login is acceptable.
 - Shared sandbox: credentials are shared across candidates — treat as sensitive.
 
-## Tests (planned)
+## Tests
 
-- Unit: session encrypt/decrypt round-trip, rate-limit window, login route
-  (success sets cookie + returns no token; wrong password → INVALID_CREDENTIALS),
-  LoginForm validation.
-- E2E: full login flow across the browser/device matrix.
+- Unit (implemented): `session-crypto`, `rate-limit` (incl. global backstop + reset),
+  `request-security` (isSameOrigin/getClientIp), `validation`, `auth-service`
+  (AuthError vs UpstreamUnavailableError, missing base URL/creds → 503, membership
+  shapes, expires_in default), `message-constants`, `cookie-constants`, `logger`, `LoginForm`.
+- Route + proxy now tested: `proxy.test.ts` (public-path/segment, static-asset bypass,
+  stale-cookie clear, valid-session pass, CSP nonce) and `app/api/auth/*/route.test.ts`
+  (CSRF 403, rate-limit 429, INVALID_CREDENTIALS vs UPSTREAM_UNAVAILABLE, no-token responses).
+- Remaining: E2E login flow = Phase 4.

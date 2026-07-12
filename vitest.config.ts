@@ -18,6 +18,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // `server-only` throws when imported outside a React Server context; alias
+      // it to a no-op so server modules can be unit-tested.
+      "server-only": path.resolve(__dirname, "./vitest.setup.server-only.ts"),
     },
   },
 });

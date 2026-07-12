@@ -17,6 +17,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Explicit even though the App Router defaults it on — surfaces unsafe
+  // lifecycles/effects by double-invoking in development.
+  reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
     return [

@@ -32,6 +32,6 @@ where the code lives. It is written FOR the next task on that feature.
 
 ## Index of feature memories
 
-- [authentication.md](authentication.md) — Login/session (Phase 1, planned). ⚠️ Contains the login-error-message trap (401 → must return INVALID_CREDENTIALS, not the generic normalizer).
+- [authentication.md](authentication.md) — Login/session (Phase 1, implemented). ⚠️ Records the login-error-message trap (401 → INVALID_CREDENTIALS) and the rate-limit/CSRF decisions.
 
 Use `_TEMPLATE.md` as the starting point.

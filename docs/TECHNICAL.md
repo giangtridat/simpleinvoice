@@ -65,8 +65,8 @@ pnpm dev                          # start the dev server → http://localhost:30
 ```
 
 Open http://localhost:3000. With no session you are redirected to `/login`
-(the login page arrives in Phase 1). A health check lives at
-`GET /api/health` and returns `{"status":"ok"}`.
+(the login page + form are implemented; a real login needs sandbox credentials in
+`.env.local`). A health check lives at `GET /api/health` → `{"status":"ok"}`.
 
 Everyday commands:
 
@@ -120,6 +120,11 @@ New to the stack? Read this first — the rest of the doc assumes these terms.
   (The textbook alternative — a server-side session store holding an opaque
   session id — is avoided here to stay stateless; see the design note in
   [../.claude/memory/authentication.md](../.claude/memory/authentication.md).)
+  We use `alg: "dir"` (the derived key is used directly — symmetric, single app)
+  with `enc: "A256GCM"` (AES-256-GCM). GCM is an **AEAD**: one pass gives both
+  encryption and a built-in authentication tag, so tampering is detected on
+  decrypt — that's why no separate signature is needed. The key is `sha256(SESSION_SECRET)`
+  = 32 bytes, matching A256GCM's 256-bit key.
 - **access_token / org_token.** Credentials issued by 101 Digital that authorize
   API calls. **They must never reach the browser** — they live only inside the
   encrypted server-side cookie and are attached to upstream calls on the server.
@@ -151,10 +156,10 @@ New to the stack? Read this first — the rest of the doc assumes these terms.
 | Language        | **TypeScript** (strict)            | `any` forbidden; use `unknown` + narrowing                                  |
 | Styling         | **Tailwind CSS v4**                | Utility classes, mobile-first, responsive                                   |
 | HTTP client     | **axios**                          | Two clients: browser (`bffApiClient`) and server-only (`upstreamApiClient`) |
-| Server state    | **@tanstack/react-query** 🕒       | Invoice list, session status                                                |
+| Server state    | **@tanstack/react-query**          | Login mutation now; invoice list next                                       |
 | UI state        | **zustand** 🕒                     | UI-only; NEVER stores tokens                                                |
-| Dates           | **dayjs**                          | Formatting + validation                                                     |
-| Session crypto  | **jose** (JWE) 🕒                  | Encrypts the session cookie payload                                         |
+| Dates           | **dayjs** 🕒                       | Date formatting + validation (used in Phase 2–3)                            |
+| Session crypto  | **jose** (JWE)                     | Encrypts the session cookie payload                                         |
 | Server boundary | **server-only**                    | Build fails if server code leaks into the client bundle                     |
 | Formatting      | **Prettier** (+ tailwind plugin)   | `pnpm format`                                                               |
 | Unit tests      | **Vitest** + React Testing Library | Fast, Jest-like API                                                         |
@@ -217,26 +222,38 @@ Notice the browser never saw a token and never called 101 Digital directly.
 ```
 src/
 ├── app/                 # Next.js App Router. Pages AND BFF Route Handlers (/api/*). Keep thin.
-│   ├── api/health/route.ts   # example Route Handler (public health check)
+│   ├── api/auth/{login,logout,session}/route.ts  # auth BFF endpoints
+│   ├── api/health/route.ts   # public health check Route Handler
+│   ├── login/page.tsx        # /login page
+│   ├── invoices/page.tsx     # landing after login (Phase-1 shell; list = Phase 2)
 │   ├── layout.tsx            # root layout (forces dynamic rendering for CSP nonce)
-│   └── page.tsx              # "/" → redirects to the invoice list
+│   ├── providers.tsx         # client providers (react-query)
+│   ├── page.tsx              # "/" → redirects to the invoice list
+│   ├── not-found.tsx         # 404 page
+│   ├── error.tsx             # route-segment error boundary
+│   └── global-error.tsx      # root error boundary
 ├── components/          # UI, organized by Atomic Design:
 │   ├── atoms/           #   smallest pieces (Button, Input) — no business logic
 │   ├── molecules/       #   small combos (a labelled form field)
 │   ├── organisms/       #   full blocks (LoginForm, InvoiceTable)
-│   └── templates/       #   page layout frames (AuthLayout, DashboardLayout)
+│   └── templates/       #   page layout frames (AuthLayout, DashboardLayout, StatusLayout)
 ├── constants/           # Grouped constants:
 │   ├── app-constants.ts       #   routes, list defaults, statuses
 │   ├── cookie-constants.ts     #   session cookie name + options
-│   └── message-constants.ts    #   error codes + all user-facing messages
-├── helpers/             # Pure reusable functions (formatting money/dates)
+│   ├── http-constants.ts       #   HTTP status codes (HTTP_STATUS)
+│   └── message-constants.ts    #   error codes + error/validation/success messages
+├── helpers/             # Pure reusable functions (validation now; money/date via dayjs in Phase 2)
 ├── hooks/               # Custom React hooks (e.g. use-click-outside)
 ├── libs/                # Shared logic:
 │   ├── api-handler.ts         #   bffApiClient (browser) + toApiError()
 │   ├── upstream-client.ts      #   upstreamApiClient (SERVER ONLY) + auth headers
 │   ├── logger.ts               #   redacting logger (never logs secrets/PII)
 │   ├── security-headers.ts     #   builds the CSP string
-│   └── session.ts 🕒           #   JWE encrypt/decrypt of the session cookie
+│   ├── session.ts              #   session cookie wiring (server-only)
+│   ├── session-crypto.ts       #   JWE seal/open (pure, testable)
+│   ├── auth-service.ts         #   upstream token exchange + /users/me (server-only)
+│   ├── rate-limit.ts           #   login rate limiter
+│   └── request-security.ts     #   CSRF same-origin + client IP
 ├── page-actions/        # Per-screen logic: BFF calls + react-query hooks
 ├── proxy.ts             # The request gate (auth + CSP). Runs before everything.
 ├── shared/type.ts       # Cross-cutting TypeScript types
@@ -264,7 +281,7 @@ Requests flow top-down; each layer has one responsibility.
 | Layer               | Location                         | Responsibility                                      |
 | ------------------- | -------------------------------- | --------------------------------------------------- |
 | **Presentation**    | `src/components/**`              | UI only — atoms → molecules → organisms → templates |
-| **Screen logic**    | `src/page-actions/**` 🕒         | Per-screen BFF calls + react-query hooks            |
+| **Screen logic**    | `src/page-actions/**`            | Per-screen BFF calls + react-query hooks            |
 | **Routing / pages** | `src/app/**`                     | Pages + BFF Route Handlers (kept thin — wiring)     |
 | **Edge gate**       | `src/proxy.ts`                   | Route protection + per-request CSP nonce            |
 | **Shared logic**    | `src/libs/**`                    | HTTP clients, logger, security-headers, session     |
@@ -289,7 +306,7 @@ import { upstreamApiClient, buildUpstreamAuthHeaders } from "@/libs/upstream-cli
 
 ## 8. Sequence diagrams
 
-### 8.1 Login (🕒 Phase 1)
+### 8.1 Login ✅
 
 ```mermaid
 sequenceDiagram
@@ -369,10 +386,10 @@ flowchart TD
   A[Incoming request] --> B{"Static asset? (root file or /assets/, non-/api)"}
   B -- yes --> Z["next: serve as-is"]
   B -- no --> C["Generate nonce + build CSP"]
-  C --> D{"Has si_session cookie?"}
+  C --> D{"Valid session? (decrypt si_session)"}
   D -- no --> E{"Public path? (/login, /api/auth/login, /api/health)"}
-  E -- "no, /api" --> F["401 UNAUTHENTICATED + CSP"]
-  E -- "no, page" --> G["redirect /login + CSP"]
+  E -- "no, /api" --> F["401 UNAUTHENTICATED + clear cookie + CSP"]
+  E -- "no, page" --> G["redirect /login + clear cookie + CSP"]
   E -- yes --> H
   D -- yes --> I{"path == /login?"}
   I -- yes --> J["redirect /invoices + CSP"]
@@ -381,9 +398,11 @@ flowchart TD
 
 Key points a junior should not miss:
 
-- **The proxy only checks that the cookie EXISTS**, not that it's valid. Real
-  verification (decrypting the JWE, checking authorization) happens inside each
-  Route Handler. This is **defense in depth** — never trust the proxy alone.
+- **The proxy VALIDATES the session** (decrypts the JWE), not just its existence.
+  An expired/forged cookie is treated as unauthenticated AND cleared
+  (`Set-Cookie` maxAge=0) — this prevents a stale cookie from trapping the user in
+  a `/login ↔ /invoices` redirect loop. Route handlers still re-read the session
+  (`getSession`) as defense in depth — never trust a single layer.
 - **Segment-aware public check:** `/login` is public, but `/login-attacker` is
   NOT (we compare path segments, not a naive prefix).
 - **Static-asset bypass is narrow:** only a single root file (`/logo.svg`) or
@@ -429,18 +448,19 @@ Useful constants: `APP_ROUTES` / `BFF_API_ROUTES` / `INVOICE_LIST_DEFAULTS` /
 Security is the top scoring criterion for this project. Each control, in plain
 terms:
 
-| Control                     | What & why                                                                                                                                   | Status              |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| **BFF proxy**               | Browser calls only `/api/*`; tokens stay on the server → they can't be stolen from the browser                                               | ✅                  |
-| **server-only enforcement** | `import "server-only"` in `upstream-client.ts` → build fails if token code is pulled into the browser bundle                                 | ✅                  |
-| **Session storage**         | Tokens live in an encrypted (JWE) `httpOnly + Secure + SameSite=Lax` cookie → not readable by JS, unreadable if leaked                       | 🕒 (cookie opts ✅) |
-| **Secrets**                 | Read only from `process.env` on the server; no `NEXT_PUBLIC_*` secrets; `.env.local` git-ignored, `.env.example` committed                   | ✅                  |
-| **Strict CSP**              | Per-request **nonce + `strict-dynamic`**, no `unsafe-inline` scripts → injected scripts can't run (`security-headers.ts`, set in `proxy.ts`) | ✅                  |
-| **Static headers**          | HSTS, X-Frame-Options DENY (no clickjacking), nosniff, Referrer-Policy, Permissions-Policy, no `X-Powered-By` (`next.config.ts`)             | ✅                  |
-| **Input validation**        | Every input validated **on the server** (client validation is UX only)                                                                       | 🕒                  |
-| **Rate limiting**           | `/api/auth/login` throttled → slows brute force                                                                                              | 🕒                  |
-| **Generic errors**          | `message-constants.ts`; `toApiError` maps status→code and never forwards upstream text → no info leak / user enumeration                     | ✅                  |
-| **Redacting logger**        | `libs/logger.ts` redacts tokens/passwords/PII in both message and context                                                                    | ✅                  |
+| Control                     | What & why                                                                                                                                   | Status                |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| **BFF proxy**               | Browser calls only `/api/*`; tokens stay on the server → they can't be stolen from the browser                                               | ✅                    |
+| **server-only enforcement** | `import "server-only"` in `upstream-client.ts` → build fails if token code is pulled into the browser bundle                                 | ✅                    |
+| **Session storage**         | Tokens live in an encrypted (JWE) `httpOnly + Secure + SameSite=Lax` cookie → not readable by JS, unreadable if leaked                       | ✅                    |
+| **CSRF**                    | Same-origin (`Origin`/`Referer`) required on state-changing POSTs (login/logout)                                                             | ✅                    |
+| **Secrets**                 | Read only from `process.env` on the server; no `NEXT_PUBLIC_*` secrets; `.env.local` git-ignored, `.env.example` committed                   | ✅                    |
+| **Strict CSP**              | Per-request **nonce + `strict-dynamic`**, no `unsafe-inline` scripts → injected scripts can't run (`security-headers.ts`, set in `proxy.ts`) | ✅                    |
+| **Static headers**          | HSTS, X-Frame-Options DENY (no clickjacking), nosniff, Referrer-Policy, Permissions-Policy, no `X-Powered-By` (`next.config.ts`)             | ✅                    |
+| **Input validation**        | Every input validated **on the server** (client validation is UX only)                                                                       | ✅ auth · 🕒 invoices |
+| **Rate limiting**           | `/api/auth/login`: per-IP + global backstop → slows brute force / IP rotation                                                                | ✅                    |
+| **Generic errors**          | `message-constants.ts`; `toApiError` maps status→code and never forwards upstream text → no info leak / user enumeration                     | ✅                    |
+| **Redacting logger**        | `libs/logger.ts` redacts tokens/passwords/PII in both message and context                                                                    | ✅                    |
 
 Full PASS/FAIL list: [../.claude/security-checklist.md](../.claude/security-checklist.md).
 Golden rule for juniors: **never put a token, secret, or `access_token` anywhere
@@ -451,9 +471,10 @@ a URL, or a `NEXT_PUBLIC_*` variable.
 
 ## 12. Error & message handling
 
-**All** user-facing text and error codes live in one file:
-`src/constants/message-constants.ts`. Nothing hardcodes a user-facing string
-anywhere else.
+Error codes and error/validation/success **messages** live in
+`src/constants/message-constants.ts` (static UI labels may stay inline). HTTP
+status codes come from `src/constants/http-constants.ts` (`HTTP_STATUS`) — route
+handlers reference `HTTP_STATUS.FORBIDDEN` etc., never raw numbers.
 
 ```mermaid
 flowchart LR
@@ -472,14 +493,21 @@ flowchart LR
   `INVALID_CREDENTIALS` on a bad password — do NOT run the login failure through
   `toApiError`. (See [../.claude/memory/authentication.md](../.claude/memory/authentication.md).)
 
+**Error & 404 pages** (App Router conventions): `app/not-found.tsx` (404),
+`app/error.tsx` (route-segment error boundary with a retry), `app/global-error.tsx`
+(root-layout error boundary). None expose the raw error to the user; the shared
+`components/templates/status-layout.tsx` renders them accessibly.
+
 ---
 
 ## 13. Common recipes ("How do I…?")
 
-**…add a new user-facing message or error code?**
+**…add a new error/validation/success message or error code?**
 Edit `src/constants/message-constants.ts`: add to `ERROR_CODES`, then its text in
-`ERROR_MESSAGES` (or `SUCCESS_MESSAGES`). Never write the string inline in a
-component. The test in `message-constants.test.ts` checks every code has a message.
+`ERROR_MESSAGES` (or `SUCCESS_MESSAGES` / `VALIDATION_MESSAGES`). These are the
+API-surfaced, security-relevant strings, so don't inline them. (Static UI labels —
+field labels, button text, page titles — may stay inline in their component.)
+The test in `message-constants.test.ts` checks every code has a message.
 
 **…add a new BFF endpoint?**
 Create `src/app/api/<name>/route.ts` and export the verb you need:
@@ -488,6 +516,7 @@ Create `src/app/api/<name>/route.ts` and export the verb you need:
 // src/app/api/example/route.ts  (SERVER file — safe to use tokens here)
 import { upstreamApiClient, buildUpstreamAuthHeaders } from "@/libs/upstream-client";
 import { toApiError } from "@/libs/api-handler";
+import { HTTP_STATUS } from "@/constants/http-constants";
 
 export async function GET() {
   try {
@@ -496,14 +525,14 @@ export async function GET() {
     // 3. return normalized JSON (NEVER include tokens)
     return Response.json({ data: [] });
   } catch (error) {
-    return Response.json(toApiError(error), { status: 502 });
+    return Response.json(toApiError(error), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
   }
 }
 ```
 
-> The session lib used in step 1 (`src/libs/session.ts`) arrives in **Phase 1** —
-> in the current Phase 0 there are no token-backed endpoints yet, so don't go
-> looking for that file. `/api/health` is the only real handler today.
+> Step 1's `getSession()` (`src/libs/session.ts`) and `authenticate()`
+> (`src/libs/auth-service.ts`) are implemented — see the real auth routes under
+> `src/app/api/auth/*` for a working example.
 
 Then add its path to `BFF_API_ROUTES` in `app-constants.ts`. If it must be
 reachable without a session, also add it to `PUBLIC_PATHS` in `proxy.ts`.
@@ -528,8 +557,10 @@ logger.audit("LOGIN_SUCCESS", { userName }); // security-relevant events
 
 **…add a UI component?**
 Pick the atomic layer (atom/molecule/organism/template), create
-`component-name.tsx` (kebab-case file, `PascalCase` export), and re-export it from
-the layer's `index.ts`. Add `"use client"` only if it needs state/effects/events.
+`component-name.tsx` (kebab-case file, `PascalCase` export). Import it by its
+direct path (`@/components/atoms/button`) — we don't use barrel `index.ts` files
+(they add import-graph weight and hurt tree-shaking at scale). Add `"use client"`
+only if it needs state/effects/events.
 
 **…add a constant?**
 Put it in the matching `constants/*.ts` file (`SCREAMING_SNAKE_CASE`). No magic
@@ -539,11 +570,11 @@ strings/numbers inline.
 
 ## 14. Testing
 
-| Level    | Tool                                           | Scope                                                                                                                    |
-| -------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Unit     | Vitest + React Testing Library                 | libs (logger redaction, security-headers, message registry, cookie options), helpers, hooks, page-actions, key organisms |
-| E2E      | Playwright                                     | Login, list (search/sort/filter/paginate), create — across Chromium/Firefox/WebKit × desktop/iPad/iPhone/Pixel           |
-| Security | pentest agent + `e2e/security-headers.spec.ts` | Headers present, tokens never exposed, 401s, rate limit, no error leakage                                                |
+| Level       | Tool                                           | Scope                                                                                                                                        |
+| ----------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit ✅     | Vitest + React Testing Library                 | session crypto, rate-limit, request-security, validation, message registry, cookie options, logger redaction, auth-service, LoginForm        |
+| E2E 🕒      | Playwright                                     | planned: login → list → create across Chromium/Firefox/WebKit × desktop/iPad/iPhone/Pixel (config ready; only the headers spec exists today) |
+| Security ✅ | pentest agent + `e2e/security-headers.spec.ts` | headers present, tokens never exposed, 401s, rate limit, no error leakage                                                                    |
 
 - Run unit tests: `pnpm test` (or `pnpm test:watch` while developing).
 - Run E2E: `pnpm test:e2e` (first time: `pnpm exec playwright install` to download browsers).
@@ -600,8 +631,9 @@ Full rules & agent workflow: [../CLAUDE.md](../CLAUDE.md).
 
 ## 17. Troubleshooting / FAQ
 
-- **`/login` returns 404.** Expected in Phase 0 — the login page is built in
-  Phase 1. The proxy correctly redirects there; the route just doesn't exist yet.
+- **Real login fails with "service unavailable".** Expected without sandbox
+  credentials — set `CLIENT_ID`/`CLIENT_SECRET` (and a test user) in `.env.local`.
+  The login page and validation work regardless.
 - **App won't start / crypto error about `SESSION_SECRET`.** Make sure
   `.env.local` exists and `SESSION_SECRET` is set (`openssl rand -base64 32`).
 - **A style/script is blocked in the browser console (CSP error).** The strict

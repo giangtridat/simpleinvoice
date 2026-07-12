@@ -84,3 +84,32 @@
 - **Rule going forward:** scan the entire repo (`.`) with exclude-dirs for noise,
   not a whitelist; every security check exits non-zero (fail closed) when it
   cannot run.
+
+## L7 — Rate limiting: untrusted IP + unbounded map defeats the control (2026-07-12)
+
+- **Mistake:** the login rate limiter keyed on the leftmost `X-Forwarded-For`
+  value (client-controllable → spoofable to rotate the key) and never evicted map
+  entries (unbounded memory → DoS via key rotation).
+- **Root cause:** treated a client-supplied header as a trusted identity, and
+  assumed keys would be cleaned up by the success path only.
+- **Rule going forward:** never trust `X-Forwarded-For` as an identity unless a
+  known proxy overwrites it. Pair the per-key limit with a GLOBAL backstop (total
+  attempts across all keys) so key rotation can't enable unlimited attempts, and
+  bound memory (evict empty keys + hard-cap the map).
+- **Refinement:** the global backstop must count only FAILED attempts — undo a
+  key's global contribution on successful reset — else a burst of legitimate
+  logins exhausts the quota and false-blocks everyone.
+
+## L8 — Two same-named helpers with different error types = a real bug (2026-07-12)
+
+- **Mistake:** both `upstream-client.ts` and `auth-service.ts` had a
+  `requireServerEnv`, but one threw a plain `Error` and the other threw
+  `UpstreamUnavailableError`. `authenticate()` resolved base URLs via the plain-Error
+  one, so a missing `AUTH_BASE_URL` surfaced as `INVALID_CREDENTIALS` (401) instead
+  of `UPSTREAM_UNAVAILABLE` (503) — the opposite of the code's own comment. The test
+  missed it because it mocked the base-URL getters.
+- **Root cause:** duplicated logic drifted in semantics; the mock hid the seam.
+- **Rule going forward:** one source of truth for config resolution + its error
+  type. When a route branches on `instanceof SomeError`, ensure EVERY path that
+  should map to that branch throws that exact type; don't mock away the seam being
+  tested.

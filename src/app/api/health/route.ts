@@ -3,8 +3,10 @@
  * readiness, uptime checks) has a stable public endpoint that does not depend
  * on a session. Exposes no internal state.
  */
+import { HTTP_STATUS } from "@/constants/http-constants";
+
 export const dynamic = "force-dynamic";
 
 export function GET(): Response {
-  return Response.json({ status: "ok" }, { status: 200 });
+  return Response.json({ status: "ok" }, { status: HTTP_STATUS.OK });
 }

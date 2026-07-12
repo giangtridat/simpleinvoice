@@ -15,13 +15,15 @@ cd "$(dirname "$0")/../.." || {
 SCAN_ROOT="."
 FINDINGS_FILE=$(mktemp)
 
-# Patterns for things that must never be hardcoded in the repo. Both quoted and
-# unquoted assignments (`x="..."`, `x=...`, `` x=`...` ``) are covered.
+# Patterns for things that must never be hardcoded in the repo. Assignment
+# patterns require a QUOTED string literal value — a real hardcoded secret in
+# code is a string literal, whereas `client_secret: fn()`, `x = CONST`, or
+# `record.password === "..."` are legitimate references, not secrets.
 PATTERNS=(
   'eyJ[A-Za-z0-9_-]{15,}(\.[A-Za-z0-9_-]{6,}){2,4}'                  # JWT/JWE (3-5 segments)
-  '(client_secret|clientSecret)["'"'"'`]?\s*[:=]\s*["'"'"'`]?[A-Za-z0-9_-]{16,}'
-  '(password|passwd|SANDBOX_PASSWORD)["'"'"'`]?\s*[:=]\s*["'"'"'`]?[^\s"'"'"'`#]{6,}'
-  '(SESSION_SECRET|CLIENT_SECRET)["'"'"'`]?\s*[:=]\s*["'"'"'`]?[^\s"'"'"'`#]{8,}'
+  '(client_secret|clientSecret)["'"'"'`]?\s*[:=]\s*["'"'"'`][A-Za-z0-9_-]{16,}'
+  '(password|passwd|SANDBOX_PASSWORD)["'"'"'`]?\s*[:=]\s*["'"'"'`][^"'"'"'`\n]{6,}["'"'"'`]'
+  '(SESSION_SECRET|CLIENT_SECRET)["'"'"'`]?\s*[:=]\s*["'"'"'`][^"'"'"'`\n]{8,}'
   'Authorization["'"'"'`]?\s*[:=]\s*["'"'"'`]?Bearer\s+[A-Za-z0-9]'
   'NEXT_PUBLIC_[A-Z_]*(SECRET|TOKEN|PASSWORD|KEY)'                   # secret leaked to client bundle
   '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'
