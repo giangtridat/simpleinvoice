@@ -7,12 +7,13 @@ interface SelectOption {
 
 interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "children"> {
   options: readonly SelectOption[];
+  fullWidth?: boolean;
 }
 
-/** Styled native select — accessible by default; caller supplies an aria-label. */
-export function Select({ options, className = "", ...props }: SelectProps) {
+/** Shared native select atom; callers provide a visible label or aria-label. */
+export function Select({ options, fullWidth = true, className = "", ...props }: SelectProps) {
   return (
-    <select className={`field-base ${className}`} {...props}>
+    <select className={`field-base ${fullWidth ? "w-full" : ""} ${className}`} {...props}>
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}

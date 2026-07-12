@@ -17,10 +17,7 @@ export default async function LoginPage({
   const sessionExpired = reason === "session_expired";
 
   return (
-    <AuthLayout
-      title="Sign in to SimpleInvoice"
-      subtitle="Use your 101 Digital sandbox credentials."
-    >
+    <AuthLayout title="Sign in to SimpleInvoice">
       {sessionExpired ? (
         <div className="mb-4">
           <Alert>{getErrorMessage(ERROR_CODES.SESSION_EXPIRED)}</Alert>

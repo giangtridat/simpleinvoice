@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/atoms/button";
+import { SignOutIcon } from "@/components/icons/app-icons";
 import { APP_ROUTES } from "@/constants/app-constants";
 import { logoutRequest } from "@/page-actions/auth-actions";
 
@@ -29,11 +30,14 @@ export function LogoutButton() {
     <Button
       type="button"
       variant="secondary"
+      className="gap-2 border-transparent px-3 text-zinc-600 shadow-none hover:bg-zinc-100 hover:text-zinc-950"
       onClick={handleLogout}
       isLoading={isPending}
       loadingText="Signing out…"
     >
-      Sign out
+      <SignOutIcon className="size-4" />
+      <span className="hidden sm:inline">Sign out</span>
+      <span className="sr-only sm:hidden">Sign out</span>
     </Button>
   );
 }

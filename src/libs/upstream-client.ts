@@ -10,6 +10,7 @@ import "server-only";
 
 import axios from "axios";
 
+import { TRAILING_SLASH_PATTERN } from "@/constants/regex-constants";
 import type { SessionPayload } from "@/shared/type";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -30,9 +31,6 @@ function requireServerEnv(name: string): string {
   }
   return value;
 }
-
-/** One or more trailing slashes (stripped from a base URL). */
-const TRAILING_SLASH_PATTERN = /\/+$/;
 
 /**
  * A base URL with any trailing slash removed, so composing `${base}${endpoint}`

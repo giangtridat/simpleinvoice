@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 
+import { Button } from "@/components/atoms/button";
+import { Input } from "@/components/atoms/input";
+import { Label } from "@/components/atoms/label";
+
 interface PaginationProps {
   pageNum: number;
   pageSize: number;
@@ -35,10 +39,8 @@ export function getPaginationItems(current: number, totalPages: number, siblings
   return items;
 }
 
-const controlClass =
-  "focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-zinc-300 px-2.5 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50";
-const activePageClass =
-  "focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-zinc-900 bg-zinc-900 px-3 py-2 text-sm font-semibold text-white";
+const paginationButtonClass =
+  "min-w-11 disabled:bg-zinc-50 disabled:text-zinc-400 disabled:shadow-none";
 
 /** A "jump to page N" input — essential when there are too many pages to click. */
 function GoToPage({
@@ -65,12 +67,16 @@ function GoToPage({
         event.preventDefault();
         go();
       }}
-      className="flex items-center gap-1.5"
+      className="flex items-center gap-2"
     >
-      <label htmlFor="goto-page" className="text-sm whitespace-nowrap text-zinc-600">
-        Go to page
-      </label>
-      <input
+      <Label
+        htmlFor="goto-page"
+        size="sm"
+        className="mb-0 font-medium whitespace-nowrap text-zinc-500"
+      >
+        Go to<span className="sr-only"> page</span>
+      </Label>
+      <Input
         id="goto-page"
         type="number"
         min={1}
@@ -79,11 +85,12 @@ function GoToPage({
         value={value}
         placeholder={String(current)}
         onChange={(event) => setValue(event.target.value)}
-        className="h-11 w-16 rounded-md border border-zinc-500 px-2 text-sm text-zinc-900 focus:ring-2 focus:ring-indigo-500"
+        fullWidth={false}
+        className="w-16 px-2 text-center"
       />
-      <button type="submit" className={controlClass}>
+      <Button type="submit" variant="secondary" className="px-3">
         Go
-      </button>
+      </Button>
     </form>
   );
 }
@@ -97,35 +104,44 @@ export function Pagination({ pageNum, pageSize, total, onPageChange }: Paginatio
   const items = getPaginationItems(current, totalPages);
 
   return (
-    <nav aria-label="Pagination" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <nav
+      aria-label="Pagination"
+      className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm shadow-zinc-200/50 lg:flex-row lg:items-center lg:justify-between"
+    >
+      <div className="shrink-0">
         {/* Not a live region: the list's own status region announces the result
             count, so an aria-live here would double-announce on every change. */}
-        <p className="text-sm text-zinc-600">
-          Page {current} of {totalPages} · {total} invoice{total === 1 ? "" : "s"}
+        <p className="text-sm font-medium text-zinc-700">
+          Page <strong className="font-semibold text-zinc-950">{current}</strong> of {totalPages}
         </p>
-        <GoToPage totalPages={totalPages} current={current} onPageChange={onPageChange} />
+        <p className="mt-0.5 text-xs text-zinc-500">
+          {total.toLocaleString()} invoice{total === 1 ? "" : "s"}
+        </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
+      <div className="flex flex-wrap items-center gap-1.5 lg:justify-center">
+        <Button
           type="button"
-          className={controlClass}
+          variant="secondary"
+          size="icon"
+          className={paginationButtonClass}
           disabled={!canPrev}
           onClick={() => onPageChange(1)}
           aria-label="First page"
         >
-          «
-        </button>
-        <button
+          <span aria-hidden>«</span>
+        </Button>
+        <Button
           type="button"
-          className={controlClass}
+          variant="secondary"
+          className={paginationButtonClass}
           disabled={!canPrev}
           onClick={() => onPageChange(current - 1)}
           aria-label="Previous page"
         >
-          Prev
-        </button>
+          <span aria-hidden>‹</span>
+          <span className="sr-only sm:not-sr-only sm:ml-1">Previous</span>
+        </Button>
 
         {items.map((item, index) =>
           item === ELLIPSIS ? (
@@ -137,37 +153,47 @@ export function Pagination({ pageNum, pageSize, total, onPageChange }: Paginatio
               …
             </span>
           ) : (
-            <button
+            <Button
               key={item}
               type="button"
-              className={item === current ? activePageClass : controlClass}
+              variant={item === current ? "primary" : "secondary"}
+              size="icon"
+              className={`${paginationButtonClass} ${item === current ? "border border-indigo-600 font-semibold" : ""}`}
               aria-label={`Page ${item}`}
               aria-current={item === current ? "page" : undefined}
               onClick={() => onPageChange(item)}
             >
               {item}
-            </button>
+            </Button>
           ),
         )}
 
-        <button
+        <Button
           type="button"
-          className={controlClass}
+          variant="secondary"
+          className={paginationButtonClass}
           disabled={!canNext}
           onClick={() => onPageChange(current + 1)}
           aria-label="Next page"
         >
-          Next
-        </button>
-        <button
+          <span className="sr-only sm:not-sr-only sm:mr-1">Next</span>
+          <span aria-hidden>›</span>
+        </Button>
+        <Button
           type="button"
-          className={controlClass}
+          variant="secondary"
+          size="icon"
+          className={paginationButtonClass}
           disabled={!canNext}
           onClick={() => onPageChange(totalPages)}
           aria-label="Last page"
         >
-          »
-        </button>
+          <span aria-hidden>»</span>
+        </Button>
+      </div>
+
+      <div className="shrink-0 border-t border-zinc-100 pt-4 lg:border-t-0 lg:pt-0">
+        <GoToPage totalPages={totalPages} current={current} onPageChange={onPageChange} />
       </div>
     </nav>
   );

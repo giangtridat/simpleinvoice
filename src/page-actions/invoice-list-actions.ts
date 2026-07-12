@@ -13,6 +13,11 @@ export const invoiceKeys = {
   list: (params: InvoiceListParams) => [...invoiceKeys.all, "list", params] as const,
 };
 
+interface InvoiceListQueryOptions {
+  /** Prevents a request while the caller is normalizing initial URL state. */
+  enabled?: boolean;
+}
+
 function toRequestParams(params: InvoiceListParams): Record<string, string | number> {
   const request: Record<string, string | number> = {
     pageNum: params.pageNum,
@@ -36,12 +41,16 @@ export async function fetchInvoiceList(params: InvoiceListParams): Promise<Invoi
 }
 
 /** react-query hook — keeps the previous page visible while the next one loads. */
-export function useInvoiceListQuery(params: InvoiceListParams) {
+export function useInvoiceListQuery(
+  params: InvoiceListParams,
+  { enabled = true }: InvoiceListQueryOptions = {},
+) {
   return useQuery({
     queryKey: invoiceKeys.list(params),
     queryFn: () => fetchInvoiceList(params),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    enabled,
     // The list shows its own inline "Alert + Retry" → skip the global error toast.
     meta: SUPPRESS_ERROR_TOAST,
   });

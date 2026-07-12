@@ -2,18 +2,24 @@
 
 import { useEffect, useState } from "react";
 
-import { TextInput } from "@/components/atoms/text-input";
+import { Input } from "@/components/atoms/input";
+import { SearchIcon } from "@/components/icons/app-icons";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
-interface SearchBoxProps {
+interface SearchBoxBaseProps {
   initialValue?: string;
   onSearch: (value: string) => void;
   placeholder?: string;
-  label: string;
 }
 
-/** Debounced search input. Emits `onSearch` only after the user pauses typing. */
-export function SearchBox({ initialValue = "", onSearch, placeholder, label }: SearchBoxProps) {
+type SearchBoxProps = SearchBoxBaseProps &
+  ({ id: string; label?: string } | { id?: undefined; label: string });
+
+/**
+ * Debounced search input. Provide `label` when it stands alone; when `id` is
+ * provided, callers can associate an external visible Label via htmlFor.
+ */
+export function SearchBox({ id, initialValue = "", onSearch, placeholder, label }: SearchBoxProps) {
   const [value, setValue] = useState(initialValue);
   const [syncedInitial, setSyncedInitial] = useState(initialValue);
   const debounced = useDebouncedValue(value, 350);
@@ -37,12 +43,17 @@ export function SearchBox({ initialValue = "", onSearch, placeholder, label }: S
   }, [debounced, initialValue, onSearch]);
 
   return (
-    <TextInput
-      type="search"
-      aria-label={label}
-      placeholder={placeholder}
-      value={value}
-      onChange={(event) => setValue(event.target.value)}
-    />
+    <div className="relative">
+      <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-zinc-400" />
+      <Input
+        id={id}
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        className="pl-11"
+        onChange={(event) => setValue(event.target.value)}
+      />
+    </div>
   );
 }

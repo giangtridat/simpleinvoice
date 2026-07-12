@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,14 +13,16 @@ vi.mock("next/navigation", () => ({
 
 const useInvoiceListQuery = vi.fn();
 vi.mock("@/page-actions/invoice-list-actions", () => ({
-  useInvoiceListQuery: () => useInvoiceListQuery(),
+  useInvoiceListQuery: (...args: unknown[]) => useInvoiceListQuery(...args),
 }));
 
 import { InvoiceListView } from "./invoice-list-view";
+import { getCurrentMonthDateRange } from "@/helpers/invoice-query";
 
 afterEach(() => {
   pushMock.mockReset();
   replaceMock.mockReset();
+  useInvoiceListQuery.mockReset();
   currentSearch = new URLSearchParams();
 });
 
@@ -93,6 +95,7 @@ describe("InvoiceListView", () => {
     });
     render(<InvoiceListView />);
     expect(screen.getAllByText("INV1").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("GBP 1,000.00").length).toBeGreaterThan(0);
     expect(screen.getByRole("navigation", { name: /pagination/i })).toBeInTheDocument();
   });
 
@@ -127,7 +130,7 @@ describe("InvoiceListView", () => {
     expect(replaceMock).toHaveBeenCalledWith("/invoices?sortBy=DUE_DATE");
   });
 
-  it("reflects the URL filters on mount (F5 / deep-link): controls show the query state", () => {
+  it("reflects deep-link filters during normal navigation", () => {
     currentSearch = new URLSearchParams("status=Cancelled&fromDate=2026-06-01&toDate=2026-06-30");
     useInvoiceListQuery.mockReturnValue({
       isPending: false,
@@ -135,9 +138,55 @@ describe("InvoiceListView", () => {
       data: { invoices: [], paging: { pageNum: 1, pageSize: 10, total: 0 } },
     });
     render(<InvoiceListView />);
-    expect(screen.getByLabelText("Filter by status")).toHaveValue("Cancelled");
+    expect(screen.getByLabelText("Status")).toHaveValue("Cancelled");
     expect(screen.getByLabelText("Invoice date from")).toHaveValue("2026-06-01");
     expect(screen.getByLabelText("Invoice date to")).toHaveValue("2026-06-30");
+  });
+
+  it("resets once on reload, then allows filters to be cleared normally", async () => {
+    currentSearch = new URLSearchParams(
+      "status=Paid&ordering=ASCENDING&fromDate=2026-06-01&toDate=2026-06-30&pageNum=3",
+    );
+    useInvoiceListQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: { invoices: [], paging: { pageNum: 3, pageSize: 10, total: 0 } },
+    });
+
+    const original = Object.getOwnPropertyDescriptor(window.performance, "getEntriesByType");
+    Object.defineProperty(window.performance, "getEntriesByType", {
+      configurable: true,
+      value: vi.fn(() => [{ type: "reload" }]),
+    });
+
+    try {
+      const { rerender } = render(<InvoiceListView />);
+      expect(replaceMock).toHaveBeenCalledWith("/invoices");
+      expect(useInvoiceListQuery).toHaveBeenLastCalledWith(expect.any(Object), {
+        enabled: false,
+      });
+
+      // Simulate Next applying the reload reset before the user interacts.
+      currentSearch = new URLSearchParams();
+      rerender(<InvoiceListView />);
+      await waitFor(() =>
+        expect(useInvoiceListQuery).toHaveBeenLastCalledWith(expect.any(Object), {
+          enabled: true,
+        }),
+      );
+
+      // The navigation entry remains type=reload, but a later Clear action must
+      // not be mistaken for another F5 and reset back to the current month.
+      await userEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+      expect(replaceMock).toHaveBeenLastCalledWith("/invoices?dateRange=all");
+
+      currentSearch = new URLSearchParams("dateRange=all");
+      rerender(<InvoiceListView />);
+      expect(replaceMock).toHaveBeenCalledTimes(2);
+    } finally {
+      if (original) Object.defineProperty(window.performance, "getEntriesByType", original);
+      else delete (window.performance as Partial<Performance>).getEntriesByType;
+    }
   });
 
   it("shows a Clear filters button that resets search + filters to default", async () => {
@@ -149,18 +198,22 @@ describe("InvoiceListView", () => {
     });
     render(<InvoiceListView />);
     await userEvent.click(screen.getByRole("button", { name: /clear filters/i }));
-    // All filters/search dropped → clean URL (defaults omitted).
-    expect(replaceMock).toHaveBeenCalledWith("/invoices");
+    // All filters/search dropped; dateRange=all distinguishes this from the
+    // initial current-month default.
+    expect(replaceMock).toHaveBeenCalledWith("/invoices?dateRange=all");
   });
 
-  it("hides the Clear filters button when no filter is active", () => {
+  it("defaults the date filter to the current month", () => {
     useInvoiceListQuery.mockReturnValue({
       isPending: false,
       isError: false,
       data: { invoices: [], paging: { pageNum: 1, pageSize: 10, total: 0 } },
     });
     render(<InvoiceListView />);
-    expect(screen.queryByRole("button", { name: /clear filters/i })).not.toBeInTheDocument();
+    const currentMonth = getCurrentMonthDateRange();
+    expect(screen.getByLabelText("Invoice date from")).toHaveValue(currentMonth.fromDate);
+    expect(screen.getByLabelText("Invoice date to")).toHaveValue(currentMonth.toDate);
+    expect(screen.getByRole("button", { name: /clear filters/i })).toBeInTheDocument();
   });
 
   it("replaces (not pushes) a status filter into the URL", async () => {
@@ -170,7 +223,7 @@ describe("InvoiceListView", () => {
       data: { invoices: [], paging: { pageNum: 1, pageSize: 10, total: 0 } },
     });
     render(<InvoiceListView />);
-    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "Paid");
+    await userEvent.selectOptions(screen.getByLabelText("Status"), "Paid");
     expect(replaceMock).toHaveBeenCalledWith("/invoices?status=Paid");
     expect(pushMock).not.toHaveBeenCalled();
   });

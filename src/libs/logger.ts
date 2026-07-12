@@ -8,10 +8,12 @@
  * org-token headers.
  */
 
-type LogLevel = "debug" | "info" | "warn" | "error";
+import {
+  SENSITIVE_LOG_KEY_PATTERN,
+  SENSITIVE_LOG_VALUE_PATTERN,
+} from "@/constants/regex-constants";
 
-const SENSITIVE_KEY_PATTERN =
-  /password|secret|token|authorization|cookie|credential|email|phone|mobile/i;
+type LogLevel = "debug" | "info" | "warn" | "error";
 
 /**
  * Sensitive substrings redacted wherever they appear (message or value):
@@ -23,12 +25,9 @@ const SENSITIVE_KEY_PATTERN =
  * only redacted when they appear under a sensitive KEY in a context object, not
  * when interpolated raw into a free-text string — do not do that.
  */
-const SENSITIVE_VALUE_PATTERN =
-  /\beyJ[\w-]+(?:\.[\w-]+){2,4}\b|Bearer\s+\S+|[\w.+-]+@[\w-]+\.[\w.-]+|\+\d{7,15}\b/g;
-
 /** Redacts sensitive substrings inside any free-text string (message or value). */
 function redactString(text: string): string {
-  return text.replace(SENSITIVE_VALUE_PATTERN, "[REDACTED]");
+  return text.replace(SENSITIVE_LOG_VALUE_PATTERN, "[REDACTED]");
 }
 
 function redactValue(value: unknown): unknown {
@@ -41,7 +40,7 @@ function redactValue(value: unknown): unknown {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, val]) =>
-        SENSITIVE_KEY_PATTERN.test(key) ? [key, "[REDACTED]"] : [key, redactValue(val)],
+        SENSITIVE_LOG_KEY_PATTERN.test(key) ? [key, "[REDACTED]"] : [key, redactValue(val)],
       ),
     );
   }

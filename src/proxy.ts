@@ -18,14 +18,12 @@ import { APP_ROUTES, BFF_API_ROUTES } from "@/constants/app-constants";
 import { SESSION_COOKIE_NAME } from "@/constants/cookie-constants";
 import { HTTP_STATUS } from "@/constants/http-constants";
 import { ERROR_CODES, getErrorMessage } from "@/constants/message-constants";
+import { STATIC_ASSET_PATTERN } from "@/constants/regex-constants";
 import { buildContentSecurityPolicy } from "@/libs/security-headers";
 import { openSession } from "@/libs/session-crypto";
 
 /** Paths reachable without a session. Matched by exact segment (see isPublicPath). */
 const PUBLIC_PATHS: string[] = [APP_ROUTES.LOGIN, BFF_API_ROUTES.LOGIN, BFF_API_ROUTES.HEALTH];
-
-/** File extensions treated as public static assets. */
-const STATIC_ASSET_PATTERN = /\.(?:svg|png|jpg|jpeg|webp|gif|ico|css|js|map|txt|woff2?|ttf|eot)$/i;
 
 /**
  * True only for genuine public assets: a single root-level file (e.g. `/logo.svg`)

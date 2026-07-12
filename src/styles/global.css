@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  --background: #f6f7fb;
   --foreground: #171717;
 }
 
@@ -23,7 +23,7 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
 
 /*
@@ -38,6 +38,6 @@ body {
 
   /* Base look for a text/date/select field (44px tall, bordered, focus ring). */
   .field-base {
-    @apply h-11 rounded-md border border-zinc-500 bg-white px-3 text-sm text-zinc-900 focus:ring-2 focus:ring-indigo-500;
+    @apply h-11 rounded-lg border border-zinc-500 bg-white px-3 text-sm text-zinc-900 shadow-sm transition outline-none placeholder:text-zinc-500 hover:border-zinc-600 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20;
   }
 }

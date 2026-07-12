@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/atoms/button";
 import { type Toast, useToastStore } from "@/hooks/use-toast-store";
 
 const VARIANT_STYLES: Record<Toast["variant"], string> = {
@@ -35,14 +36,16 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
       className={`pointer-events-auto flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-sm shadow-md ${VARIANT_STYLES[variant]}`}
     >
       <span className="flex-1">{message}</span>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={() => onDismiss(id)}
         aria-label="Dismiss notification"
-        className="-mt-1 -mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-sm text-lg leading-none opacity-70 hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+        className="-my-2 -mr-2 text-lg leading-none opacity-70 hover:bg-current/5 hover:opacity-100"
       >
         ×
-      </button>
+      </Button>
     </div>
   );
 }

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { parseInvoiceListQuery, toBrowserQuery, toUpstreamSearchParams } from "./invoice-query";
 
+const NOW = new Date(2026, 6, 12);
+
 function parse(query: string) {
-  return parseInvoiceListQuery(new URLSearchParams(query));
+  return parseInvoiceListQuery(new URLSearchParams(query), NOW);
 }
 
 describe("parseInvoiceListQuery", () => {
@@ -15,6 +17,8 @@ describe("parseInvoiceListQuery", () => {
       ordering: "DESCENDING",
       status: undefined,
       keyword: undefined,
+      fromDate: "2026-07-01",
+      toDate: "2026-07-31",
     });
   });
 
@@ -57,22 +61,30 @@ describe("parseInvoiceListQuery", () => {
     expect(ok.toDate).toBe("2026-06-30");
     // Bad format / impossible date → dropped.
     expect(parse("fromDate=2026-13-40").fromDate).toBeUndefined();
+    expect(parse("fromDate=2026-02-31").fromDate).toBeUndefined();
     expect(parse("fromDate=nope").fromDate).toBeUndefined();
     // Inverted range (from > to) → BOTH dropped (avoids a confusing empty list).
     const inverted = parse("fromDate=2026-06-30&toDate=2026-06-01");
     expect(inverted.fromDate).toBeUndefined();
     expect(inverted.toDate).toBeUndefined();
   });
+
+  it("supports an explicit all-dates state without reapplying the monthly default", () => {
+    const allDates = parse("dateRange=all");
+    expect(allDates.fromDate).toBeUndefined();
+    expect(allDates.toDate).toBeUndefined();
+  });
 });
 
 describe("toUpstreamSearchParams", () => {
-  it("includes required params and omits absent optional ones", () => {
+  it("includes required params and the default current-month date range", () => {
     const search = toUpstreamSearchParams(parse(""));
     expect(search.get("pageNum")).toBe("1");
     expect(search.get("sortBy")).toBe("INVOICE_DATE");
     expect(search.get("status")).toBeNull();
     expect(search.get("keyword")).toBeNull();
-    expect(search.get("fromDate")).toBeNull();
+    expect(search.get("fromDate")).toBe("2026-07-01");
+    expect(search.get("toDate")).toBe("2026-07-31");
   });
 
   it("serializes the date range to the upstream query", () => {
@@ -89,10 +101,14 @@ describe("toUpstreamSearchParams", () => {
 
 describe("toBrowserQuery", () => {
   it("omits values equal to the defaults", () => {
-    expect(toBrowserQuery(parse(""))).toEqual({});
-    expect(toBrowserQuery(parse("pageNum=2&status=Paid"))).toEqual({
+    expect(toBrowserQuery(parse(""), NOW)).toEqual({});
+    expect(toBrowserQuery(parse("pageNum=2&status=Paid"), NOW)).toEqual({
       pageNum: "2",
       status: "Paid",
     });
+  });
+
+  it("serializes a cleared date filter as the all-dates sentinel", () => {
+    expect(toBrowserQuery(parse("dateRange=all"), NOW)).toEqual({ dateRange: "all" });
   });
 });

@@ -43,6 +43,12 @@ export const INVOICE_PAGE_NUM_MAX = 1_000_000;
 /** Max length of the free-text search keyword. */
 export const INVOICE_KEYWORD_MAX_LENGTH = 100;
 
+/** Browser-only query sentinel that distinguishes "all dates" from the default month. */
+export const INVOICE_DATE_RANGE_QUERY = {
+  KEY: "dateRange",
+  ALL: "all",
+} as const;
+
 /**
  * Whitelisted sort fields — anything else (incl. a stale `CREATED_DATE` deep link)
  * falls back to the default. Only fields that map to a VISIBLE, sortable column are

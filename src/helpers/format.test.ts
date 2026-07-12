@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatMoney } from "./format";
+import { formatDate, formatMoney, formatMoneyDisplay } from "./format";
 
 describe("formatDate", () => {
   it("formats a valid ISO date", () => {
@@ -29,5 +29,21 @@ describe("formatMoney", () => {
 
   it("returns a dash for a non-finite amount", () => {
     expect(formatMoney(Number.NaN, "GBP")).toBe("—");
+  });
+});
+
+describe("formatMoneyDisplay", () => {
+  it("separates a stable currency code from the numeric value", () => {
+    expect(formatMoneyDisplay(10000, "usd")).toEqual({
+      currencyCode: "USD",
+      numericValue: "10,000.00",
+      accessibleText: "USD 10,000.00",
+    });
+  });
+
+  it("keeps malformed and missing currencies displayable", () => {
+    expect(formatMoneyDisplay(1000, "!!").numericValue).toContain("1,000");
+    expect(formatMoneyDisplay(1000, "").currencyCode).toBe("");
+    expect(formatMoneyDisplay(Number.NaN, "GBP").accessibleText).toBe("—");
   });
 });

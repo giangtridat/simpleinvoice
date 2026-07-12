@@ -43,3 +43,50 @@ export function formatMoney(amount: number, currency: string): string {
     return `${amount.toLocaleString("en-GB")} ${code}`;
   }
 }
+
+export interface MoneyDisplay {
+  /** ISO currency code shown as a stable-width visual prefix (USD, GBP, …). */
+  currencyCode: string;
+  /** Locale-formatted number without a currency symbol/code. */
+  numericValue: string;
+  /** Complete text exposed to assistive technology. */
+  accessibleText: string;
+}
+
+/**
+ * Splits money into a consistent currency-code + numeric presentation. This is
+ * easier to scan in a mixed-currency table than variable-width symbols (`£`,
+ * `US$`, `€`) while retaining an explicit, unambiguous screen-reader label.
+ */
+export function formatMoneyDisplay(amount: number, currency: string): MoneyDisplay {
+  if (!Number.isFinite(amount)) {
+    return { currencyCode: "", numericValue: EMPTY, accessibleText: EMPTY };
+  }
+
+  const currencyCode = currency?.trim().toUpperCase();
+  if (!currencyCode) {
+    const numericValue = amount.toLocaleString("en-GB");
+    return { currencyCode: "", numericValue, accessibleText: numericValue };
+  }
+
+  try {
+    const numericValue = getCurrencyFormatter(currencyCode)
+      .formatToParts(amount)
+      .filter((part) => part.type !== "currency")
+      .map((part) => part.value)
+      .join("")
+      .trim();
+    return {
+      currencyCode,
+      numericValue,
+      accessibleText: `${currencyCode} ${numericValue}`,
+    };
+  } catch {
+    const numericValue = amount.toLocaleString("en-GB");
+    return {
+      currencyCode,
+      numericValue,
+      accessibleText: `${currencyCode} ${numericValue}`,
+    };
+  }
+}

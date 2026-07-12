@@ -1,7 +1,7 @@
 import type { InputHTMLAttributes } from "react";
 
+import { Input } from "@/components/atoms/input";
 import { Label } from "@/components/atoms/label";
-import { TextInput } from "@/components/atoms/text-input";
 
 interface FormFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   id: string;
@@ -15,15 +15,10 @@ export function FormField({ id, label, error, required, ...inputProps }: FormFie
   const errorId = `${id}-error`;
   return (
     <div>
-      <Label htmlFor={id}>
+      <Label htmlFor={id} required={required}>
         {label}
-        {required ? (
-          <span className="ml-0.5 text-red-600" aria-hidden="true">
-            *
-          </span>
-        ) : null}
       </Label>
-      <TextInput
+      <Input
         id={id}
         required={required}
         aria-required={required || undefined}
