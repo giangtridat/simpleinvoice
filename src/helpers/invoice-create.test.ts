@@ -91,6 +91,18 @@ describe("create-invoice validation", () => {
     ).toBeUndefined();
   });
 
+  it("rejects over-length fields and a malformed country code", () => {
+    const errors = validateCreateInvoiceInput({
+      ...validCreateInvoiceInput,
+      description: "x".repeat(501), // > DESCRIPTION (500)
+      customerEmail: `${"a".repeat(250)}@example.com`, // > EMAIL (254)
+      billingCountryCode: "GBR", // 3 letters → not a 2-letter ISO code
+    });
+    expect(errors.description).toMatch(/too long/i);
+    expect(errors.customerEmail).toMatch(/valid email/i);
+    expect(errors.billingCountryCode).toMatch(/country code/i);
+  });
+
   it("rejects a valid due date before the invoice date", () => {
     expect(
       validateCreateInvoiceInput({

@@ -7,8 +7,9 @@ concrete examples and step-by-step recipes.
 
 Diagrams use [Mermaid](https://mermaid.js.org/) (rendered by GitHub/most IDEs).
 
-> Status legend: ✅ implemented (Phase 0 foundation) · 🕒 planned (Phase 1–3).
-> Roadmap: [../plan.md](../plan.md) · per-feature docs: [features/](features/) ·
+> Status: **all phases (0–4) implemented** — login, invoice list, and create
+> invoice are complete, with unit + cross-browser E2E suites. Phase-by-phase
+> history: [../plan.md](../plan.md) · per-feature docs: [features/](features/) ·
 > coding rules: [../CLAUDE.md](../CLAUDE.md).
 
 ## Table of contents
@@ -156,9 +157,9 @@ New to the stack? Read this first — the rest of the doc assumes these terms.
 | Language        | **TypeScript** (strict)            | `any` forbidden; use `unknown` + narrowing                                  |
 | Styling         | **Tailwind CSS v4**                | Utility classes, mobile-first, responsive                                   |
 | HTTP client     | **axios**                          | Two clients: browser (`bffApiClient`) and server-only (`upstreamApiClient`) |
-| Server state    | **@tanstack/react-query**          | Login mutation now; invoice list next                                       |
-| UI state        | **zustand** 🕒                     | UI-only; NEVER stores tokens                                                |
-| Dates           | **dayjs** 🕒                       | Date formatting + validation (used in Phase 2–3)                            |
+| Server state    | **@tanstack/react-query**          | Login mutation, invoice-list query, create-invoice mutation                 |
+| UI state        | **zustand**                        | UI-only (toasts); NEVER stores tokens                                        |
+| Dates           | **dayjs**                          | Date formatting + calendar-valid date validation                            |
 | Session crypto  | **jose** (JWE)                     | Encrypts the session cookie payload                                         |
 | Server boundary | **server-only**                    | Build fails if server code leaks into the client bundle                     |
 | Formatting      | **Prettier** (+ tailwind plugin)   | `pnpm format`                                                               |
@@ -225,7 +226,7 @@ src/
 │   ├── api/auth/{login,logout,session}/route.ts  # auth BFF endpoints
 │   ├── api/health/route.ts   # public health check Route Handler
 │   ├── login/page.tsx        # /login page
-│   ├── invoices/page.tsx     # landing after login (Phase-1 shell; list = Phase 2)
+│   ├── invoices/page.tsx     # landing after login — the invoice list (search/sort/filter/paginate)
 │   ├── layout.tsx            # root layout (forces dynamic rendering for CSP nonce)
 │   ├── providers.tsx         # client providers (react-query)
 │   ├── page.tsx              # "/" → redirects to the invoice list
@@ -242,7 +243,7 @@ src/
 │   ├── cookie-constants.ts     #   session cookie name + options
 │   ├── http-constants.ts       #   HTTP status codes (HTTP_STATUS)
 │   └── message-constants.ts    #   error codes + error/validation/success messages
-├── helpers/             # Pure reusable functions (validation now; money/date via dayjs in Phase 2)
+├── helpers/             # Pure reusable functions (validation, invoice-query/create, money/date via dayjs)
 ├── hooks/               # Custom React hooks (e.g. use-click-outside)
 ├── libs/                # Shared logic:
 │   ├── api-handler.ts         #   bffApiClient (browser) + toApiError()
@@ -331,7 +332,7 @@ sequenceDiagram
   Note over L,B: Wrong password → 401 INVALID_CREDENTIALS (generic, no user enumeration)
 ```
 
-### 8.2 List invoices (🕒 Phase 2)
+### 8.2 List invoices ✅
 
 ```mermaid
 sequenceDiagram
@@ -352,7 +353,7 @@ sequenceDiagram
   H-->>B: 200 normalized JSON (no tokens)
 ```
 
-### 8.3 Create invoice (🕒 Phase 3)
+### 8.3 Create invoice ✅
 
 ```mermaid
 sequenceDiagram
@@ -457,10 +458,11 @@ terms:
 | **Secrets**                 | Read only from `process.env` on the server; no `NEXT_PUBLIC_*` secrets; `.env.local` git-ignored, `.env.example` committed                   | ✅                    |
 | **Strict CSP**              | Per-request **nonce + `strict-dynamic`**, no `unsafe-inline` scripts → injected scripts can't run (`security-headers.ts`, set in `proxy.ts`) | ✅                    |
 | **Static headers**          | HSTS, X-Frame-Options DENY (no clickjacking), nosniff, Referrer-Policy, Permissions-Policy, no `X-Powered-By` (`next.config.ts`)             | ✅                    |
-| **Input validation**        | Every input validated **on the server** (client validation is UX only)                                                                       | ✅ auth · 🕒 invoices |
-| **Rate limiting**           | `/api/auth/login`: per-IP + global backstop → slows brute force / IP rotation                                                                | ✅                    |
+| **Input validation**        | Every input validated **on the server** (client validation is UX only)                                                                       | ✅ auth · invoices    |
+| **Rate limiting**           | `/api/auth/login`: per-IP + global backstop (brute force / IP rotation); `POST /api/invoices`: per-user (30/min) via an independent limiter  | ✅                    |
+| **Session lifetime**        | 8h **sliding** idle timeout (cookie `maxAge` + JWE `exp`), reset on login & each silent refresh; access token (~1h) renewed via refresh token; expiry → redirect to `/login`. No token/PII in the identity used for the rate-limit key/audit (fail-closed on empty `userId`). See [features/authentication.md](features/authentication.md#session-lifecycle--timeout-how-long-a-login-lasts). | ✅                    |
 | **Generic errors**          | `message-constants.ts`; `toApiError` maps status→code and never forwards upstream text → no info leak / user enumeration                     | ✅                    |
-| **Redacting logger**        | `libs/logger.ts` redacts tokens/passwords/PII in both message and context                                                                    | ✅                    |
+| **Redacting logger**        | `libs/logger.ts` redacts tokens/passwords/PII in both message and context; upstream failures logged server-side (redacted), client gets a generic message | ✅                    |
 
 Full PASS/FAIL list: [../.claude/security-checklist.md](../.claude/security-checklist.md).
 Golden rule for juniors: **never put a token, secret, or `access_token` anywhere
@@ -570,14 +572,15 @@ strings/numbers inline.
 
 ## 14. Testing
 
-| Level       | Tool                                           | Scope                                                                                                                                        |
-| ----------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit ✅     | Vitest + React Testing Library                 | session crypto, rate-limit, request-security, validation, message registry, cookie options, logger redaction, auth-service, LoginForm        |
-| E2E 🕒      | Playwright                                     | planned: login → list → create across Chromium/Firefox/WebKit × desktop/iPad/iPhone/Pixel (config ready; only the headers spec exists today) |
-| Security ✅ | pentest agent + `e2e/security-headers.spec.ts` | headers present, tokens never exposed, 401s, rate limit, no error leakage                                                                    |
+| Level       | Tool                                           | Scope                                                                                                                                                              |
+| ----------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit ✅     | Vitest + React Testing Library                 | session crypto, rate-limit, request-security, validation, message registry, logger redaction, auth-service, invoice-service, invoice-query/create, BFF route handlers, forms — **>80% coverage, enforced via thresholds** |
+| E2E ✅      | Playwright                                     | login (+ invalid creds & client validation), list (search/sort/filter/paginate, whitelist, reload-reset), create (validation + happy path), the full **login→create journey**, and security headers — across **6 projects** (Chromium/Firefox/WebKit × desktop/iPad/iPhone/Pixel) |
+| Security ✅ | pentest + independent review + `security-headers.spec.ts` | headers present, tokens never exposed, 401/403/429/503 mapping, rate limit, no error leakage; findings logged in `../.claude/lessons-learned.md` |
 
-- Run unit tests: `pnpm test` (or `pnpm test:watch` while developing).
+- Run unit tests: `pnpm test` (or `pnpm test:watch`); coverage with `pnpm test:coverage` (fails under the 80% threshold in `vitest.config.ts`).
 - Run E2E: `pnpm test:e2e` (first time: `pnpm exec playwright install` to download browsers).
+- **Authenticated E2E** is gated: it runs only when `SANDBOX_USERNAME`/`SANDBOX_PASSWORD` are set (a `setup` project logs in once and reuses the stored state); without them the credential-less specs (headers, unauth redirects, client validation) still run.
 - Unit test files live next to the code as `*.test.ts`; E2E specs live in `e2e/`.
 - E2E readiness is probed against `GET /api/health` (public, always 200).
 
@@ -600,8 +603,8 @@ openssl rand -base64 32          # paste as SESSION_SECRET
 | `API_BASE_URL`     | 101 Digital API gateway base URL — membership-service and invoice-service        |
 | `CLIENT_ID`        | OAuth2 client id (provided by 101 Digital for the sandbox)                       |
 | `CLIENT_SECRET`    | OAuth2 client secret — **never** exposed to the browser                          |
-| `SANDBOX_USERNAME` | Sandbox test user (optional; the login form collects credentials)                |
-| `SANDBOX_PASSWORD` | Sandbox test password                                                            |
+| `SANDBOX_USERNAME` | Sandbox test user — consumed by the **authenticated E2E** (the login form otherwise collects credentials from the user) |
+| `SANDBOX_PASSWORD` | Sandbox test password — used only by the authenticated E2E                        |
 | `SESSION_SECRET`   | 32+ char random key used to encrypt the session cookie (JWE)                     |
 
 ⚠️ Never prefix any of these with `NEXT_PUBLIC_` — that would inline the value

@@ -17,7 +17,7 @@ token.
 1. User opens `/login` and submits username + password.
 2. Client-side validation (UX) runs; then the form POSTs `/api/auth/login`.
 3. On success the server sets the session cookie and the client redirects to
-   `/invoices` (the landing page — a Phase-1 shell; the list itself is Phase 2).
+   `/invoices` (the invoice list — the landing screen).
 4. On failure the user sees a generic "Invalid username or password." (bad
    credentials) or "service unavailable" (upstream/config problem).
 5. **Sign out:** the `/invoices` header has a Sign out button → `POST /api/auth/logout`
@@ -25,6 +25,31 @@ token.
 
 The proxy validates the session cookie on every request and clears an
 expired/forged one, so a stale cookie can never trap the user in a redirect loop.
+
+## Session lifecycle & timeout (how long a login lasts)
+
+- **Idle timeout ≈ 8 hours, sliding.** The session cookie (`si_session`) and its
+  JWE `exp` both live `SESSION_MAX_AGE_SECONDS = 8h` (`constants/cookie-constants.ts`).
+  The window is **reset on login and on every silent refresh**, so it behaves as a
+  sliding idle timeout: 8h of inactivity ends the session. The upstream refresh
+  token's own lifetime is the ultimate cap — when it dies, the next refresh fails
+  and the user re-logs in.
+- **Access token = 1h, renewed silently.** The 8h session lifetime is DECOUPLED
+  from the upstream access token (~1h). When an authenticated call returns 401
+  (access token expired), `callWithSession` renews it with the refresh token,
+  re-seals the cookie (resetting the 8h window), and retries once — no re-login.
+- **A left-open / hung tab does NOT log out on a client timer.** There is no
+  proactive idle-logout timer in the browser; expiry is detected on the **next
+  request or navigation**: `getSession` finds the JWE expired → returns null → the
+  proxy redirects to `/login`, and the login page shows *"Your session has expired.
+  Please sign in again."* (`SESSION_EXPIRED`). Multi-tab sync (below) also bounces
+  an open protected tab to `/login` on focus once the session is gone.
+- **Survives a browser restart within the window.** The cookie is persistent
+  (`maxAge`), not a session-only cookie, so closing and reopening the browser
+  within 8h keeps the user logged in.
+- **Tuning:** 8h is a sensible default for this assessment; a bank would tune it
+  (shorter = more secure) and likely add an ABSOLUTE cap on top of the sliding
+  idle timeout. Change `SESSION_MAX_AGE_SECONDS` in one place.
 
 **Multi-tab sync:** `SessionSync` keeps tabs consistent in BOTH directions via a
 `localStorage` `storage` event + a `/api/auth/session` re-check on focus (broadcast
@@ -53,7 +78,11 @@ carries no token):
   upstream on every exchange and re-persisted each time.
 - **Session (`session.ts` + `session-crypto.ts`):** JWE seal/open with `jose`
   (dir + A256GCM, key = sha256(SESSION_SECRET)); cookie httpOnly + Secure(prod) +
-  SameSite=Lax; maxAge from `expires_in`, clamped.
+  SameSite=Lax. The cookie `maxAge` and JWE `exp` are the fixed 8h **session**
+  lifetime (`SESSION_MAX_AGE_SECONDS`), decoupled from the access token's
+  `expires_in` — see "Session lifecycle & timeout" above. `openSession` returns
+  null once the JWE is expired/tampered/malformed. A cookie-size guard warns if the
+  sealed value nears the browser's ~4 KB limit.
 - **Data flow:** browser → `/api/auth/*` → upstream; tokens stay server-side.
 
 ## Validation & errors

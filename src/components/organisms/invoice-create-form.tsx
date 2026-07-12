@@ -115,7 +115,9 @@ export function InvoiceCreateForm() {
     // failed refetch can never turn a real create into an error banner.
     setIsNavigating(true);
     notifySuccess(SUCCESS_MESSAGES.INVOICE_CREATED);
-    void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+    // Fire-and-forget: a failed background refetch must never turn a confirmed
+    // create into an error, so swallow it (the list refetches on mount anyway).
+    queryClient.invalidateQueries({ queryKey: invoiceKeys.all }).catch(() => {});
     router.push(APP_ROUTES.INVOICE_LIST);
   }
 

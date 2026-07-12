@@ -13,6 +13,8 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**"],
       exclude: ["src/**/*.d.ts", "src/shared/type.ts"],
+      // Enforce the >80% claim in the README/docs so it can't silently regress.
+      thresholds: { statements: 80, branches: 80, functions: 80, lines: 80 },
     },
   },
   resolve: {

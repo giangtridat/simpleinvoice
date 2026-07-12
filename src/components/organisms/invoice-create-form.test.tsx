@@ -125,6 +125,36 @@ describe("InvoiceCreateForm", () => {
     expect(account).toHaveValue("123456789012345678"); // 18 digits, none dropped
   });
 
+  it("fires exactly one request for a same-tick double submit (synchronous latch)", async () => {
+    const postSpy = vi.spyOn(bffApiClient, "post").mockResolvedValue({
+      data: { invoiceNumber: "INV-1", invoiceReference: "#1" },
+    });
+    const { container } = renderForm();
+    fillRequiredFields();
+    const form = container.querySelector("form")!;
+    // Two submits dispatched before React commits the pending state — only the
+    // synchronous isSubmittingRef latch (not `isPending`) can stop the second.
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+  });
+
+  it("confirms success + navigates even if the list refetch/invalidation rejects (L20)", async () => {
+    vi.spyOn(bffApiClient, "post").mockResolvedValue({
+      data: { invoiceNumber: "INV-1", invoiceReference: "#1" },
+    });
+    // The post-success invalidation is fire-and-forget: a rejection must NOT turn
+    // a real create into an error banner.
+    vi.spyOn(QueryClient.prototype, "invalidateQueries").mockRejectedValue(new Error("refetch"));
+    renderForm();
+    fillRequiredFields();
+    await userEvent.click(screen.getByRole("button", { name: "Create invoice" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/invoices"));
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ variant: "success" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("disables the submit button while the mutation is pending", async () => {
     vi.spyOn(bffApiClient, "post").mockImplementation(() => new Promise(() => {}));
     renderForm();

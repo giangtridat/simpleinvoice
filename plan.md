@@ -140,14 +140,32 @@ checklist, lessons-learned).
 - Unit tests: payload builder, validation schema, form behavior.
 - **Gate:** review + full pentest pass.
 
-### Phase 4 — E2E, hardening & delivery (1 session)
+### Phase 4 — E2E, hardening & delivery ✅ (done)
 
-- Playwright E2E: login flow, list + search/sort/filter/paginate, create invoice
-  happy path + validation errors — across all 6 projects (3 engines × 3 form factors).
-- Run the full pentest agent → fix findings.
-- `pnpm audit`, quick Lighthouse/a11y pass.
-- README: architecture, design decisions, run instructions, screenshots; update plan.md.
-- Package for submission: clean repo, complete `.env.example`, no secrets in git history.
+- ✅ Playwright E2E across **all 6 projects GREEN** (Chromium/Firefox/WebKit ×
+  desktop/tablet/mobile) — **109 passed, 0 failed, 6 documented engine-skips**.
+  Run against a **production build over HTTPS** (`e2e/https-server.mjs`) so WebKit/
+  mobile hydrate fully and the `Secure` session cookie flows on every engine.
+  Specs: `auth.spec.ts` (unauth redirects, client validation, invalid-creds),
+  `invoice-list.spec.ts` (status/keyword/sort/clear/reload/whitelist/pagination),
+  `invoice-create.spec.ts` (empty-submit + email + rate validation, sort-code
+  auto-format) + the full **login→create journey**, `session.spec.ts`
+  (**session-lost→/login, cross-tab logout sync**), `security-headers.spec.ts`.
+  Authenticated specs **gated on `SANDBOX_USERNAME`/`SANDBOX_PASSWORD`** (env, never
+  hardcoded) and reuse a **login-once `storageState`**. Engine skips (documented):
+  Firefox reload-nav-type, WebKit cross-page storage events, mobile column-sort.
+- ✅ Mid-session token-expiry chain integration-tested end-to-end
+  (`upstream-request.integration.test.ts`: 401→refresh→re-seal→retry; refresh-dead
+  →clear→SESSION_EXPIRED; single-flight) — not just the missing-cookie path.
+- ✅ `pnpm audit` → **no known vulnerabilities**. Secret scan clean.
+- ✅ Independent multi-agent review + pentest passes (see `.claude/lessons-learned.md`
+  L1–L21). a11y built in: aria-required/invalid/describedby, label association,
+  `role="alert"` summaries, focus-first-invalid, keyboard-operable controls.
+- ✅ README expanded (features, BFF architecture, security highlights, testing,
+  design decisions); plan.md updated.
+- ✅ Delivery: complete `.env.example` (incl. `SANDBOX_USERNAME`/`SANDBOX_PASSWORD`
+  consumed by the authenticated E2E), no hardcoded secrets (guard hook + Stop-hook
+  scan), README highlights `docs/TECHNICAL.md`, per-feature docs under `docs/`.
 
 ## 6. Testing strategy
 

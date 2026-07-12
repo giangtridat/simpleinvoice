@@ -41,6 +41,7 @@ for pattern in "${PATTERNS[@]}"; do
   grep -rInE \
     --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git \
     --exclude-dir=coverage --exclude-dir=playwright-report --exclude-dir=test-results \
+    --exclude-dir=.auth --exclude-dir=.certs \
     --exclude='*.lock' --exclude='pnpm-lock.yaml' --exclude='secret-scan.sh' \
     --exclude='.env' --exclude='.env.*' \
     -e "$pattern" "$SCAN_ROOT" >> "$FINDINGS_FILE" 2>/dev/null

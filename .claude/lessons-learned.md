@@ -354,3 +354,58 @@
   session-build boundary and throw (fail closed) if absent, exactly like the org
   token. Never let a blank identity flow into a keyed control. Regression guard: a
   test that a profile with a valid org token but no `userId` is rejected.
+
+## L22 — Playwright selectors: name is a SUBSTRING, and defaults are OMITTED from the URL (2026-07-13)
+
+- **Mistake:** the first-cut authenticated E2E specs had several deterministic
+  failures found only by an independent static review (they were never run with
+  creds): (a) `getByRole("heading", { name: "Invoices" })` matched THREE headings
+  ("Invoices", "Filter invoices", "All invoices") — Playwright's `name` is a
+  case-insensitive SUBSTRING, not exact — a strict-mode violation that killed the
+  login helper and every authenticated test; (b) `getByRole("link", { name:
+  "Create invoice" })` matched both the nav link and the page CTA on desktop/tablet;
+  (c) a sort test asserted `ordering=` in the URL, but `toBrowserQuery` OMITS any
+  value equal to the default, so a first sort of a non-active column produced only
+  `sortBy=DUE_DATE` (no `ordering`); (d) a "survives refresh" test asserted the
+  OPPOSITE of the app's deliberate reload-clears-filters behavior; (e) a header
+  locator that doesn't exist on the mobile projects (table is `hidden md:block`).
+- **Root cause:** writing E2E against assumptions instead of the components +
+  URL-serialization rules, and being unable to run the authenticated suite locally
+  (no creds) so nothing caught it.
+- **Rule going forward:** for Playwright, use `{ exact: true }` (or `level`) for
+  headings/labels that are substrings of others; SCOPE ambiguous names to a
+  landmark/region (`getByRole("region", { name }).getBy…`); when asserting URL
+  state, remember default-valued params are stripped — assert only non-default
+  values (toggle to a non-default first); assert behavior the component actually
+  implements (reload CLEARS filters here); and skip viewport-specific controls on
+  the projects where they're hidden. When the authenticated suite can't be run,
+  get an independent static review of every selector against the components, and
+  keep the negative/abnormal cases at the unit layer where they DO run.
+
+## L23 — Cross-browser E2E needs a PROD build over HTTPS, and some flakes are engine truth (2026-07-13)
+
+- **Mistake:** the E2E ran against `pnpm dev` over http. Result: WebKit/mobile
+  interacted before hydration (the dev server compiles on demand → the page loaded
+  with no CSS/JS attached, so `selectOption`/`fill` changed values but no React
+  handler fired → the URL never updated). Switching to a prod build surfaced a
+  SECOND issue: the session cookie is `Secure` in production, and **WebKit will not
+  send a `Secure` cookie over `http://localhost`** → auth silently lost on
+  Safari/iOS projects. Neither is an app bug; both are test-environment artifacts.
+- **Root cause:** treating `next dev` + http as an adequate E2E target for a
+  cross-engine matrix. Dev-mode on-demand compilation and http-vs-Secure-cookie
+  semantics differ per engine.
+- **Rule going forward:** run the full E2E matrix against a **production build
+  served over HTTPS** (a custom `next({dev:false})` HTTPS server with a throwaway
+  self-signed cert — `next start` has no HTTPS flag; middleware still runs via
+  `getRequestHandler`). Set `use.ignoreHTTPSErrors` + `webServer.ignoreHTTPSErrors`.
+  Cap `workers` (one server backs the whole matrix) and add `retries` for
+  load-timing flakes. Authenticate ONCE into a `storageState` (don't log in per
+  test — it hammers a single shared sandbox user and races token issuance).
+  Accept a FEW documented, engine-specific `test.skip`s where the browser genuinely
+  differs under automation (Firefox omits `PerformanceNavigationTiming.type ===
+  "reload"`; WebKit doesn't propagate cross-page `storage` events) — verify those
+  behaviors at the unit layer instead, and note the residual real-browser risk.
+- **Also:** an E2E named "expired session" that only clears the cookie tests the
+  logged-OUT path, not a live mid-session 401→refresh→clear. Cover that seam with a
+  route/`callWithSession` INTEGRATION test using the REAL refresh (mock only the
+  HTTP boundary) — the mocked-seam links (L8/L16) don't prove it end-to-end.

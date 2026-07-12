@@ -17,7 +17,13 @@ returns normalized JSON (no tokens).
 2. They can **search** by invoice number, **filter** by status, **sort** by
    field + order, and page through results.
 3. Every control writes to the URL query string, so the view is
-   shareable/bookmarkable and survives refresh.
+   shareable/bookmarkable — opening the URL in a new tab or via Back/Forward
+   restores the exact search/filter/sort/page.
+4. **Deliberate browser reload (F5/Cmd+R) resets to a fresh list** — it clears
+   search/filter/sort/page and returns to `/invoices`. This is intentional
+   (detected via the reload navigation type): a manual reload signals "start over",
+   while client navigation and deep links still preserve URL state. See the note
+   in `invoice-list-view.tsx` and the E2E coverage in `e2e/invoice-list.spec.ts`.
 
 ## Architecture
 
