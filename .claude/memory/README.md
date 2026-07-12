@@ -33,5 +33,9 @@ where the code lives. It is written FOR the next task on that feature.
 ## Index of feature memories
 
 - [authentication.md](authentication.md) — Login/session (Phase 1, implemented). ⚠️ Records the login-error-message trap (401 → INVALID_CREDENTIALS) and the rate-limit/CSRF decisions.
+- [invoice-list.md](invoice-list.md) — Invoice list (Phase 2, implemented). ⚠️ Upstream list response shape undocumented → defensive normalize; query whitelisting is the security gate.
+- [user-profile.md](user-profile.md) — User profile (implemented). ⚠️ Raw `users/me` carries the membership org-token → `normalizeUserProfile` strips it (token never reaches the browser).
+- [notifications.md](notifications.md) — Toasts + global API-error handling (implemented). ⚠️ 401 redirects (no toast); every other error → toast with the code-mapped message. Breadcrumbs via `ROUTE_META` registry.
+- [ui-primitives.md](ui-primitives.md) — Shared UI building blocks to REUSE: `Button` (variants), `Badge`, `QueryError`, the `.focus-ring`/`.field-base` CSS classes (global.css), option constants. Check here before hand-rolling a button/field/pill/error-state.
 
 Use `_TEMPLATE.md` as the starting point.

@@ -26,6 +26,12 @@ export interface RateLimitResult {
   allowed: boolean;
   /** Seconds the caller should wait before retrying (0 when allowed). */
   retryAfterSeconds: number;
+  /**
+   * The exact timestamp this attempt recorded in the global window (present only
+   * when `allowed`). Pass it back to `resetRateLimit` on success so the RIGHT
+   * entry is removed — see the note there.
+   */
+  recordedAt?: number;
 }
 
 function pruneOld(timestamps: number[], now: number): number[] {
@@ -70,7 +76,7 @@ export function checkRateLimit(key: string): RateLimitResult {
   attemptsByKey.set(key, recent);
   globalAttempts.push(now);
   evictIfNeeded(now);
-  return { allowed: true, retryAfterSeconds: 0 };
+  return { allowed: true, retryAfterSeconds: 0, recordedAt: now };
 }
 
 /**
@@ -78,10 +84,19 @@ export function checkRateLimit(key: string): RateLimitResult {
  * undoes this attempt's contribution to the GLOBAL backstop, so the backstop
  * effectively counts only FAILED attempts: a burst of legitimate successful
  * logins can't exhaust the global quota and false-block everyone.
+ *
+ * Pass `recordedAt` (from the `checkRateLimit` result) so THIS attempt's exact
+ * timestamp is removed. Using `pop()` would remove the NEWEST entry — under
+ * concurrent logins (there is an `await authenticate` between check and reset) that
+ * can be a DIFFERENT request's timestamp, corrupting the window (its `retryAfter`
+ * and when entries age out). Removing the exact value keeps the retained window
+ * equal to the real remaining (failed) attempts.
  */
-export function resetRateLimit(key: string): void {
+export function resetRateLimit(key: string, recordedAt?: number): void {
   attemptsByKey.delete(key);
-  globalAttempts.pop();
+  if (recordedAt === undefined) return;
+  const index = globalAttempts.indexOf(recordedAt);
+  if (index !== -1) globalAttempts.splice(index, 1);
 }
 
 /** Test helper: clears all rate-limit state (per-key and global). */

@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { AUTH_SYNC_EVENTS, AUTH_SYNC_STORAGE_KEY, BFF_API_ROUTES } from "@/constants/app-constants";
 import type { LoginInput } from "@/helpers/validation";
 import { bffApiClient } from "@/libs/api-handler";
+import { SUPPRESS_ERROR_TOAST } from "@/libs/query-meta";
 
 export interface AuthUser {
   name: string;
@@ -39,5 +40,9 @@ export async function logoutRequest(): Promise<void> {
 
 /** react-query mutation for the login form. */
 export function useLoginMutation() {
-  return useMutation<AuthUser, unknown, LoginInput>({ mutationFn: loginRequest });
+  return useMutation<AuthUser, unknown, LoginInput>({
+    mutationFn: loginRequest,
+    // The login form shows its own inline error → skip the global error toast.
+    meta: SUPPRESS_ERROR_TOAST,
+  });
 }

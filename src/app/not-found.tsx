@@ -13,7 +13,7 @@ export default function NotFound() {
       action={
         <Link
           href="/"
-          className="rounded-md text-sm font-medium text-indigo-600 hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          className="focus-ring rounded-md text-sm font-medium text-indigo-600 hover:text-indigo-700"
         >
           Go back home
         </Link>

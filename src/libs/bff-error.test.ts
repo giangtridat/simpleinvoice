@@ -1,0 +1,54 @@
+// @vitest-environment node
+import { AxiosError } from "axios";
+import { describe, expect, it } from "vitest";
+
+import { bffErrorResponse, isUpstreamAuthError } from "./bff-error";
+
+function axiosError(status?: number): AxiosError {
+  const error = new AxiosError("upstream");
+  if (status !== undefined) error.response = { status } as never;
+  return error;
+}
+
+async function codeOf(res: Response) {
+  return (await res.json()).error.code as string;
+}
+
+describe("bffErrorResponse", () => {
+  it("maps upstream 401/403 to 401 SESSION_EXPIRED", async () => {
+    for (const status of [401, 403]) {
+      const res = bffErrorResponse(axiosError(status));
+      expect(res.status).toBe(401);
+      expect(await codeOf(res)).toBe("SESSION_EXPIRED");
+    }
+  });
+
+  it("passes through a client-error 4xx status", async () => {
+    expect(bffErrorResponse(axiosError(404)).status).toBe(404);
+    expect(await codeOf(bffErrorResponse(axiosError(404)))).toBe("NOT_FOUND");
+    expect(await codeOf(bffErrorResponse(axiosError(429)))).toBe("RATE_LIMITED");
+    expect(await codeOf(bffErrorResponse(axiosError(400)))).toBe("VALIDATION_FAILED");
+  });
+
+  it("collapses 5xx to 503 UPSTREAM_UNAVAILABLE", async () => {
+    const res = bffErrorResponse(axiosError(502));
+    expect(res.status).toBe(503);
+    expect(await codeOf(res)).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  it("treats a network error / non-axios error as 503", async () => {
+    expect(bffErrorResponse(axiosError(undefined)).status).toBe(503);
+    expect(bffErrorResponse(new Error("boom")).status).toBe(503);
+  });
+});
+
+describe("isUpstreamAuthError", () => {
+  it("is true only for an upstream 401/403 (the session-clearing trigger)", () => {
+    expect(isUpstreamAuthError(axiosError(401))).toBe(true);
+    expect(isUpstreamAuthError(axiosError(403))).toBe(true);
+    expect(isUpstreamAuthError(axiosError(404))).toBe(false);
+    expect(isUpstreamAuthError(axiosError(502))).toBe(false);
+    expect(isUpstreamAuthError(axiosError(undefined))).toBe(false);
+    expect(isUpstreamAuthError(new Error("boom"))).toBe(false);
+  });
+});

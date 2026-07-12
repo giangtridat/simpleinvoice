@@ -31,14 +31,26 @@ function requireServerEnv(name: string): string {
   return value;
 }
 
+/** One or more trailing slashes (stripped from a base URL). */
+const TRAILING_SLASH_PATTERN = /\/+$/;
+
+/**
+ * A base URL with any trailing slash removed, so composing `${base}${endpoint}`
+ * (endpoints start with `/`) never produces a double slash if an operator sets
+ * `API_BASE_URL=https://…/` in the environment.
+ */
+function requireBaseUrl(name: string): string {
+  return requireServerEnv(name).replace(TRAILING_SLASH_PATTERN, "");
+}
+
 /** 101 Digital identity server (WSO2) base URL — for the OAuth2 token exchange. */
 export function getAuthBaseUrl(): string {
-  return requireServerEnv("AUTH_BASE_URL");
+  return requireBaseUrl("AUTH_BASE_URL");
 }
 
 /** 101 Digital API gateway base URL — membership-service and invoice-service. */
 export function getApiBaseUrl(): string {
-  return requireServerEnv("API_BASE_URL");
+  return requireBaseUrl("API_BASE_URL");
 }
 
 /** OAuth2 client id (sandbox app credential). */

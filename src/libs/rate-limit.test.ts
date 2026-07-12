@@ -57,10 +57,27 @@ describe("checkRateLimit", () => {
     // global contribution.
     for (let i = 0; i < MAX_ATTEMPTS_GLOBAL * 2; i += 1) {
       const key = `ip:${i}`;
-      expect(checkRateLimit(key).allowed).toBe(true);
-      resetRateLimit(key); // success
+      const result = checkRateLimit(key);
+      expect(result.allowed).toBe(true);
+      resetRateLimit(key, result.recordedAt); // success — undo THIS attempt's global slot
     }
     // A fresh attempt is still allowed (global not saturated by successes).
     expect(checkRateLimit("ip:new").allowed).toBe(true);
+  });
+
+  it("resetRateLimit frees a global slot ONLY for the exact recorded timestamp", () => {
+    // Saturate the global backstop to the cap via rotating keys.
+    for (let i = 0; i < MAX_ATTEMPTS_GLOBAL - 1; i += 1) checkRateLimit(`fill:${i}`);
+    const last = checkRateLimit("fill:last");
+    expect(last.allowed).toBe(true);
+    expect(checkRateLimit("overflow:1").allowed).toBe(false); // global is now saturated
+
+    // A wrong/stale stamp (or the old blind pop()) must NOT free a slot.
+    resetRateLimit("fill:last", 999_999_999);
+    expect(checkRateLimit("overflow:2").allowed).toBe(false);
+
+    // The exact recorded stamp frees exactly one slot → the next attempt is allowed.
+    resetRateLimit("fill:last", last.recordedAt);
+    expect(checkRateLimit("overflow:3").allowed).toBe(true);
   });
 });

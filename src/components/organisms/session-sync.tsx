@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import {
@@ -24,16 +23,21 @@ import { bffApiClient } from "@/libs/api-handler";
  * broadcast value carries no token.
  */
 export function SessionSync({ variant }: { variant: "protected" | "guest" }) {
-  const router = useRouter();
-
   useEffect(() => {
     const isProtected = variant === "protected";
     const target = isProtected ? APP_ROUTES.LOGIN : APP_ROUTES.INVOICE_LIST;
     const listenFor = isProtected ? AUTH_SYNC_EVENTS.LOGOUT : AUTH_SYNC_EVENTS.LOGIN;
 
     function go() {
-      router.replace(target);
-      router.refresh();
+      // HARD navigation (not router.replace): the session cookie changed in
+      // another tab, so the target page's server state is different from what the
+      // Next Router Cache holds — a soft navigation can render the STALE cached
+      // page (the "other tab didn't update" bug). A full load always reflects the
+      // current cookie via the proxy. (Same reason the global 401 handler uses
+      // window.location.assign.) Guard against re-navigating to the current path.
+      if (window.location.pathname !== target) {
+        window.location.assign(target);
+      }
     }
 
     function handleStorage(event: StorageEvent) {
@@ -60,7 +64,7 @@ export function SessionSync({ variant }: { variant: "protected" | "guest" }) {
       window.removeEventListener("storage", handleStorage);
       document.removeEventListener("visibilitychange", revalidateOnFocus);
     };
-  }, [router, variant]);
+  }, [variant]);
 
   return null;
 }

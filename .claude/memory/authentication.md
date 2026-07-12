@@ -3,8 +3,39 @@
 > One file per feature. Distilled knowledge for Claude's future tasks. No secrets.
 > Update in place; delete what becomes wrong.
 
-- **Status:** Implemented (Phase 1) — login/logout/session + JWE session + rate limit + CSRF. Real end-to-end login needs sandbox creds in `.env.local`.
+- **Status:** Implemented — login/logout/session + JWE session + rate limit + CSRF + **silent refresh-token renewal**. Real end-to-end login needs sandbox creds in `.env.local`.
 - **Docs:** `docs/features/authentication.md`
+
+## ⚠️ Token renewal (refresh token) — how expiry is handled now
+
+- Login captures BOTH `access_token` and `refresh_token` (sandbox verified: password
+  grant returns `refresh_token`; the refresh grant ROTATES it each call; `expires_in`
+  is 3600 and there is NO `refresh_token_expires_in`). Both live in the JWE cookie,
+  server-only. `SessionPayload.refreshToken`/`userId` are REQUIRED — old cookies
+  without them fail `openSession` → forced re-login once (intended).
+- ⚠️ **Session lifetime is DECOUPLED from the access token** (`SESSION_MAX_AGE_SECONDS`,
+  ~8h sliding idle). The cookie `maxAge` AND the JWE `exp` use it — NOT the 1h
+  `expires_in`. If they were tied to the access token, the cookie/JWE would die at
+  the 1h expiry and the refresh token could NEVER renew a normally-expired token
+  (the whole refresh flow would be dead code). `openSession` returns a session even
+  when its `expiresAt` (access-token expiry) is in the past, so `callWithSession`
+  can refresh. See [[lessons-learned]] L13.
+- ⚠️ **Audit logs use `userId` + `organisationId` (non-PII), NEVER `userName`** — the
+  redactor doesn't cover names or `+`-less phone numbers (the login username IS a
+  bare phone, used as the name fallback). See [[lessons-learned]] L14.
+- `refreshSession(session)` in `auth-service.ts` does `grant_type=refresh_token`,
+  then re-fetches `/users/me` to also get a FRESH **org token** (it has its own
+  expiry — refreshing only the access token is not enough). Returns null on any
+  failure (never throws) so the caller clears the session.
+- `libs/upstream-request.ts` `callWithSession(session, call)` wraps every
+  authenticated data call: on upstream 401/403 → refresh → re-seal cookie
+  (`setSession`) → retry ONCE; if refresh impossible or retry still 401 →
+  `clearSession()` + rethrow → route maps to SESSION_EXPIRED → client redirects to
+  `/login`. Invoice + profile routes both use it. See [[lessons-learned]] L9/L10.
+- ⚠️ **Refresh is SINGLE-FLIGHT** (`refreshSessionOnce`, keyed by refresh token):
+  concurrent 401s (2 tabs, rapid paging) share ONE exchange, else the rotating
+  refresh token would race and log the user out. Per-process only (multi-instance
+  would need a shared coordinator). See [[lessons-learned]] L11.
 
 ## Resolved in Phase 1 (how the traps were handled)
 
@@ -22,8 +53,11 @@
   `localStorage` `storage` event (`AUTH_SYNC_STORAGE_KEY`, values `login`/`logout` +
   timestamp, NO token) for immediate sync + a `/api/auth/session` re-check on focus
   as fallback. Note: `storage` events fire only in OTHER tabs, so the acting tab
-  redirects via its own router (LoginForm/LogoutButton), no double-trigger. Not a
-  token-leak fix — it's correct display/UX for a banking app.
+  redirects via its own router (LoginForm/LogoutButton), no double-trigger.
+  ⚠️ **`SessionSync.go()` MUST hard-navigate (`window.location.assign`), NOT
+  `router.replace`** — the cookie changed out-of-band in another tab and Next 16's
+  Router Cache would serve a stale page (the recurring "other tab didn't update"
+  bug). See [[lessons-learned]] L12. Not a token-leak fix — it's correct display/UX.
 
 ## ⚠️ TRAP — the landing page must exist
 
@@ -49,6 +83,14 @@ cookie. The browser never sees a token.
 - `src/libs/rate-limit.ts`, `request-security.ts` (CSRF + client IP)
 - UI: `components/organisms/{login-form,logout-button}.tsx`,
   `templates/{auth-layout,dashboard-layout}.tsx`, `app/{login,invoices}/page.tsx`
+- Navigation / breadcrumbs: `DashboardLayout` takes a `currentRoute` prop and
+  builds the trail from `constants/navigation-constants.ts` `ROUTE_META`
+  (route → `{label, parent}`) via `buildBreadcrumbs`. **To give a NEW page a
+  breadcrumb: add one `ROUTE_META` entry (label + parent) and pass
+  `currentRoute={APP_ROUTES.X}`** — no per-page trail wiring. `molecules/breadcrumbs.tsx`
+  renders `nav>ol` with the last crumb `aria-current` and renders nothing for a
+  single/home crumb. `BreadcrumbItem` type lives in navigation-constants (so the
+  dependency runs components→constants, not the reverse).
 
 ## Upstream / API behavior & quirks
 
@@ -111,8 +153,9 @@ Future hardening (optional): a double-submit CSRF token, `SameSite=Strict`, and 
 
 ## Gotchas / traps
 
-- Session expiry (~1h, no refresh token in spec): expired session → BFF returns
-  401 → client redirects to `/login`. Re-login is acceptable.
+- Session expiry (~1h): the access token is now renewed silently via the refresh
+  token (see the token-renewal section above). Only when the refresh token itself
+  is dead/rejected does the BFF return 401 → client redirects to `/login`.
 - Shared sandbox: credentials are shared across candidates — treat as sensitive.
 
 ## Tests

@@ -1,6 +1,6 @@
 # Feature: Authentication (Login / Session)
 
-- **Status:** Done (Phase 1)
+- **Status:** Done (Phase 1) + silent refresh-token renewal
 - **Routes / screens:** `/login` (page) · `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/session`
 - **Memory:** `.claude/memory/authentication.md`
 
@@ -42,8 +42,15 @@ carries no token):
   - `POST /api/auth/logout` — CSRF check → clear cookie → `{ message }`.
   - `GET /api/auth/session` — return `{ user }` or 401 (+ clear cookie) if the session is missing/invalid.
 - **Upstream (server-only, `auth-service.ts`):**
-  - `POST {AUTH_BASE_URL}/t/101digital.core/oauth2/token` (password grant) → `access_token` (+ `expires_in`).
+  - `POST {AUTH_BASE_URL}/t/101digital.core/oauth2/token` (password grant) → `access_token`, `refresh_token` (+ `expires_in`).
   - `GET {API_BASE_URL}/membership-service/1.0.0/users/me` (Bearer) → `org_token = memberships[0].token`, `organisationId`.
+- **Silent token renewal:** when an authenticated data call comes back 401 (access
+  token expired), `callWithSession` (`libs/upstream-request.ts`) runs a
+  `grant_type=refresh_token` exchange via `refreshSession`, re-fetches a fresh org
+  token, re-seals the cookie, and retries the call once — so a 1-hour access-token
+  lifetime doesn't force a re-login. Only when the refresh token itself is rejected
+  does the user get bounced to `/login`. The refresh token is rotated by the
+  upstream on every exchange and re-persisted each time.
 - **Session (`session.ts` + `session-crypto.ts`):** JWE seal/open with `jose`
   (dir + A256GCM, key = sha256(SESSION_SECRET)); cookie httpOnly + Secure(prod) +
   SameSite=Lax; maxAge from `expires_in`, clamped.

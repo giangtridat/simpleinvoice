@@ -113,16 +113,21 @@ checklist, lessons-learned).
   message registry, LoginForm, SessionSync, **the proxy gate, and all three route handlers**.
 - **Gate:** code-reviewer APPROVE (after fixing 2 MAJOR rate-limit findings) + pentest SAFE TO SHIP.
 
-### Phase 2 — Invoice List (1–1.5 sessions)
+### Phase 2 — Invoice List ✅ (done)
 
-- `GET /api/invoices` handler: parse + whitelist query, forward, map errors.
-- page-actions `invoice-list-actions.ts` + `useInvoiceListQuery` (react-query, keepPreviousData).
-- UI: InvoiceTable (organisms, responsive: table → cards on mobile),
-  debounced SearchBox, StatusFilter, sort control, Pagination.
-- URL state sync (searchParams) so filters are shareable/bookmarkable.
-- Clear empty/loading/error states.
-- Unit tests: query parser, table render, pagination logic.
-- **Gate:** review + pentest input-attack items pass.
+- `GET /api/invoices` handler: `getSession` (defense in depth) → whitelist query
+  (`parseInvoiceListQuery`) → `invoice-service.fetchInvoices` → normalized JSON;
+  errors mapped via `bff-error` (upstream 401/403 → SESSION_EXPIRED, 5xx → 503).
+- `libs/services/invoice-service.ts` (server-only) with defensive `normalizeInvoiceList`.
+- page-actions `invoice-list-actions.ts`: `invoiceKeys` factory + `useInvoiceListQuery`
+  (react-query, `keepPreviousData`).
+- UI: `InvoiceListView` (URL-state orchestrator) + `InvoiceTable` (table desktop /
+  cards mobile) + debounced `SearchBox` + status/sort `Select`s + `Pagination`;
+  `helpers/format.ts` (dayjs + Intl). Loading/error/empty/data states.
+- URL state sync (searchParams) — shareable/bookmarkable.
+- Unit tests: query whitelist/clamp, service normalization, route handler, format, list-view states.
+- **Gate:** independent review + pentest (input-attack / whitelisting).
+- ⚠️ Confirm the real invoice-service list-response shape and adjust `normalizeInvoiceList`.
 
 ### Phase 3 — Create Invoice (1 session)
 

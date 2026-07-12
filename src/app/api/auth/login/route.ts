@@ -6,6 +6,7 @@
  * INVALID_CREDENTIALS (NOT the status-based normalizer, which would say
  * "UNAUTHENTICATED") and never reveal whether the user exists.
  */
+import { jsonNoStore } from "@/libs/api-response";
 import { authenticate, UpstreamUnavailableError } from "@/libs/auth-service";
 import { logger } from "@/libs/logger";
 import { checkRateLimit, resetRateLimit } from "@/libs/rate-limit";
@@ -60,12 +61,18 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const session = await authenticate(username.trim(), password);
-    const lifetimeSeconds = session.expiresAt - Math.floor(Date.now() / 1000);
-    await setSession(session, lifetimeSeconds);
-    resetRateLimit(`login:${clientIp}`);
-    logger.audit("LOGIN_SUCCESS", { userName: session.userName });
+    await setSession(session);
+    // Pass this attempt's exact timestamp so the global backstop removes the RIGHT
+    // entry (not the newest — which could be a concurrent request's). See rate-limit.
+    resetRateLimit(`login:${clientIp}`, rateLimit.recordedAt);
+    // Audit with the non-PII user id + org id — NEVER the user's name/phone
+    // (the logger's redaction doesn't cover names or `+`-less phone numbers).
+    logger.audit("LOGIN_SUCCESS", {
+      userId: session.userId,
+      organisationId: session.organisationId,
+    });
 
-    return Response.json({
+    return jsonNoStore({
       user: { name: session.userName, organisationId: session.organisationId },
     });
   } catch (error) {

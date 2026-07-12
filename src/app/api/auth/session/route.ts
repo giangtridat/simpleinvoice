@@ -4,6 +4,7 @@
  * to /login. The browser learns only { user }, never a token.
  */
 import { clearSession, getSession } from "@/libs/session";
+import { jsonNoStore } from "@/libs/api-response";
 import { HTTP_STATUS } from "@/constants/http-constants";
 import { ERROR_CODES, getErrorMessage } from "@/constants/message-constants";
 
@@ -23,7 +24,7 @@ export async function GET(): Promise<Response> {
     );
   }
 
-  return Response.json({
+  return jsonNoStore({
     user: { name: session.userName, organisationId: session.organisationId },
   });
 }

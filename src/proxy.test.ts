@@ -13,6 +13,8 @@ const TEST_SECRET = "proxy-test-session-secret-32chars-min"; // ALLOW_FAKE_SECRE
 async function validCookie(): Promise<string> {
   const payload: SessionPayload = {
     accessToken: "a", // ALLOW_FAKE_SECRET
+    userId: "u-1",
+    refreshToken: "r", // ALLOW_FAKE_SECRET
     orgToken: "o", // ALLOW_FAKE_SECRET
     organisationId: "org-1",
     userName: "Tester",

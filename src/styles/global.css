@@ -12,15 +12,32 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/*
+ * The UI is intentionally a single (light) theme — every component uses explicit
+ * `bg-white` / `text-zinc-*` classes. We do NOT flip these vars on
+ * `prefers-color-scheme: dark`, because without dark variants on each component
+ * that would only repaint the body (near-white body text on white cards, a dark
+ * gutter under short pages). Revisit only when a full dark theme is implemented.
+ */
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/*
+ * Reusable component classes (composed from utilities via @apply) so the same
+ * treatment is defined ONCE and reused across atoms/molecules/organisms.
+ */
+@layer components {
+  /* Accessible focus indicator used by every interactive control. */
+  .focus-ring {
+    @apply focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600;
+  }
+
+  /* Base look for a text/date/select field (44px tall, bordered, focus ring). */
+  .field-base {
+    @apply h-11 rounded-md border border-zinc-500 bg-white px-3 text-sm text-zinc-900 focus:ring-2 focus:ring-indigo-500;
+  }
 }

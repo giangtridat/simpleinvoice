@@ -1,14 +1,27 @@
 import type { ButtonHTMLAttributes } from "react";
 
+type ButtonVariant = "primary" | "secondary";
+
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Visual style. `primary` = filled indigo, `secondary` = outlined. */
+  variant?: ButtonVariant;
+  /** Stretch to the container width (e.g. form submit). */
+  fullWidth?: boolean;
   /** Shows a busy state and disables the button. */
   isLoading?: boolean;
   /** Label shown while loading; caller supplies the copy (defaults to children). */
   loadingText?: string;
 }
 
-/** Primary action button. */
+const VARIANT_CLASS: Record<ButtonVariant, string> = {
+  primary: "bg-indigo-600 text-white hover:bg-indigo-700",
+  secondary: "border border-zinc-300 text-zinc-700 hover:bg-zinc-50",
+};
+
+/** Shared action button (primary/secondary). Passes through all native button props. */
 export function Button({
+  variant = "primary",
+  fullWidth = false,
   isLoading = false,
   loadingText,
   disabled,
@@ -19,7 +32,7 @@ export function Button({
   return (
     <button
       aria-busy={isLoading || undefined}
-      className={`inline-flex h-11 w-full items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      className={`focus-ring inline-flex min-h-11 items-center justify-center rounded-md px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${VARIANT_CLASS[variant]} ${fullWidth ? "w-full" : ""} ${className}`}
       disabled={disabled || isLoading}
       {...props}
     >

@@ -90,7 +90,7 @@ export function LoginForm() {
         onChange={(event) => updateField("password", event.target.value)}
       />
 
-      <Button type="submit" isLoading={isSubmitting} loadingText="Please wait…">
+      <Button type="submit" fullWidth isLoading={isSubmitting} loadingText="Please wait…">
         Sign in
       </Button>
     </form>

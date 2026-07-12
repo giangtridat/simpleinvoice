@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { authenticate, setSession, FakeAuthError, FakeUpstreamUnavailableError } = vi.hoisted(
+const { authenticate, setSession, audit, FakeAuthError, FakeUpstreamUnavailableError } = vi.hoisted(
   () => ({
     authenticate: vi.fn(),
     setSession: vi.fn(),
+    audit: vi.fn(),
     FakeAuthError: class extends Error {},
     FakeUpstreamUnavailableError: class extends Error {},
   }),
@@ -15,6 +16,7 @@ vi.mock("@/libs/auth-service", () => ({
   UpstreamUnavailableError: FakeUpstreamUnavailableError,
 }));
 vi.mock("@/libs/session", () => ({ setSession }));
+vi.mock("@/libs/logger", () => ({ logger: { audit } }));
 
 import { resetAllRateLimits } from "@/libs/rate-limit";
 
@@ -88,7 +90,9 @@ describe("POST /api/auth/login", () => {
 
   it("sets the session and returns only { user } (no token) on success", async () => {
     authenticate.mockResolvedValue({
+      userId: "user-uuid-1",
       accessToken: "SECRET-ACCESS-TOKEN", // ALLOW_FAKE_SECRET
+      refreshToken: "SECRET-REFRESH-TOKEN", // ALLOW_FAKE_SECRET
       orgToken: "SECRET-ORG-TOKEN", // ALLOW_FAKE_SECRET
       organisationId: "org-1",
       userName: "Jane",
@@ -97,10 +101,32 @@ describe("POST /api/auth/login", () => {
     const res = await POST(req({ ...sameOrigin, body: creds }));
     expect(res.status).toBe(200);
     expect(setSession).toHaveBeenCalledOnce();
+    // PII response (user name) must never be cached (banking hardening).
+    expect(res.headers.get("cache-control")).toContain("no-store");
     const raw = JSON.stringify(await bodyOf(res));
     expect(raw).toContain("Jane");
     expect(raw).not.toContain("SECRET-ACCESS-TOKEN");
     expect(raw).not.toContain("SECRET-ORG-TOKEN");
+  });
+
+  it("audits LOGIN_SUCCESS with the non-PII user id + org id — NEVER the name/phone", async () => {
+    authenticate.mockResolvedValue({
+      userId: "user-uuid-1",
+      accessToken: "AT", // ALLOW_FAKE_SECRET
+      refreshToken: "RT", // ALLOW_FAKE_SECRET
+      orgToken: "OT", // ALLOW_FAKE_SECRET
+      organisationId: "org-1",
+      userName: "Jane Vand",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    });
+    await POST(req({ ...sameOrigin, body: creds }));
+
+    const successCall = audit.mock.calls.find(([event]) => event === "LOGIN_SUCCESS");
+    expect(successCall).toBeDefined();
+    const context = successCall?.[1] ?? {};
+    expect(context).toMatchObject({ userId: "user-uuid-1", organisationId: "org-1" });
+    // The person's name must not be in the audit context (PII — checklist §6).
+    expect(JSON.stringify(context)).not.toContain("Jane");
   });
 
   it("rate-limits after the per-IP limit with a Retry-After header", async () => {

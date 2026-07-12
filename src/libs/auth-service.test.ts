@@ -26,7 +26,7 @@ vi.mock("./upstream-client", () => ({
   UpstreamUnavailableError: FakeUpstreamUnavailableError,
 }));
 
-import { authenticate, AuthError, UpstreamUnavailableError } from "./auth-service";
+import { authenticate, AuthError, refreshSession, UpstreamUnavailableError } from "./auth-service";
 
 function axiosErrorWithStatus(status: number): AxiosError {
   const error = new AxiosError("upstream error");
@@ -44,7 +44,9 @@ describe("authenticate", () => {
   });
 
   it("returns a session payload on success (no tokens leaked in shape)", async () => {
-    upstreamApiClient.post.mockResolvedValue({ data: { access_token: "at", expires_in: 1800 } });
+    upstreamApiClient.post.mockResolvedValue({
+      data: { access_token: "at", refresh_token: "rt", expires_in: 1800 },
+    });
     upstreamApiClient.get.mockResolvedValue({
       data: {
         memberships: [{ token: "org-token", organisationId: "org-9" }],
@@ -55,6 +57,7 @@ describe("authenticate", () => {
 
     const session = await authenticate("jane", "pw");
     expect(session.accessToken).toBe("at");
+    expect(session.refreshToken).toBe("rt");
     expect(session.orgToken).toBe("org-token");
     expect(session.organisationId).toBe("org-9");
     expect(session.userName).toBe("Jane Doe");
@@ -119,5 +122,78 @@ describe("authenticate", () => {
   it("throws AuthError when access_token is not a string", async () => {
     upstreamApiClient.post.mockResolvedValue({ data: { access_token: 12345 } });
     await expect(authenticate("jane", "pw")).rejects.toBeInstanceOf(AuthError);
+  });
+});
+
+const staleSession = {
+  accessToken: "old-at", // ALLOW_FAKE_SECRET
+  userId: "u-1",
+  refreshToken: "old-rt", // ALLOW_FAKE_SECRET
+  orgToken: "old-ot", // ALLOW_FAKE_SECRET
+  organisationId: "org-9",
+  userName: "Jane Doe",
+  expiresAt: Math.floor(Date.now() / 1000) - 60,
+};
+
+describe("refreshSession", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAuthBaseUrl.mockReturnValue("https://auth.example");
+    getApiBaseUrl.mockReturnValue("https://api.example");
+    getClientId.mockReturnValue("client-id");
+    getClientSecret.mockReturnValue("client-secret");
+  });
+
+  it("returns null (no upstream call) when the session has no refresh token", async () => {
+    const result = await refreshSession({ ...staleSession, refreshToken: "" });
+    expect(result).toBeNull();
+    expect(upstreamApiClient.post).not.toHaveBeenCalled();
+  });
+
+  it("exchanges the refresh token and rebuilds a full, fresh session (incl. rotated refresh + org token)", async () => {
+    upstreamApiClient.post.mockResolvedValue({
+      data: { access_token: "new-at", refresh_token: "new-rt", expires_in: 3600 },
+    });
+    upstreamApiClient.get.mockResolvedValue({
+      data: {
+        userId: "u-1",
+        memberships: [{ token: "new-ot", organisationId: "org-9" }],
+        firstName: "Jane",
+      },
+    });
+
+    const result = await refreshSession(staleSession);
+
+    expect(result).toMatchObject({
+      accessToken: "new-at",
+      userId: "u-1", // re-extracted from /users/me on refresh
+      refreshToken: "new-rt", // rotated value kept
+      orgToken: "new-ot", // org token refreshed too
+    });
+    // The grant sent was a refresh_token grant.
+    const body = upstreamApiClient.post.mock.calls[0][1] as string;
+    expect(body).toContain("grant_type=refresh_token");
+    expect(body).toContain("refresh_token=old-rt");
+  });
+
+  it("keeps the old refresh token if the response omits a rotated one", async () => {
+    upstreamApiClient.post.mockResolvedValue({
+      data: { access_token: "new-at", expires_in: 3600 },
+    });
+    upstreamApiClient.get.mockResolvedValue({ data: { memberships: [{ token: "new-ot" }] } });
+
+    const result = await refreshSession(staleSession);
+    expect(result?.refreshToken).toBe("old-rt");
+  });
+
+  it("returns null (never throws) when the refresh grant fails", async () => {
+    upstreamApiClient.post.mockRejectedValue(axiosErrorWithStatus(400));
+    await expect(refreshSession(staleSession)).resolves.toBeNull();
+  });
+
+  it("returns null when the refreshed profile has no org token", async () => {
+    upstreamApiClient.post.mockResolvedValue({ data: { access_token: "new-at" } });
+    upstreamApiClient.get.mockResolvedValue({ data: { memberships: [] } });
+    await expect(refreshSession(staleSession)).resolves.toBeNull();
   });
 });

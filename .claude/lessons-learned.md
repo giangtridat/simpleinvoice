@@ -113,3 +113,150 @@
   type. When a route branches on `instanceof SomeError`, ensure EVERY path that
   should map to that branch throws that exact type; don't mock away the seam being
   tested.
+
+## L9 — Session expiry must redirect globally AND clear the dead cookie (2026-07-12)
+
+- **Mistake:** the invoice-list query surfaced an upstream `401 SESSION_EXPIRED`
+  as an inline "Retry" banner. Retrying a request whose token is already dead just
+  re-fails forever. Worse: after adding a global redirect-to-`/login` on 401, the
+  BFF still returned SESSION_EXPIRED WITHOUT clearing the session cookie — the JWE
+  cookie was still decryptable (its own `exp` hadn't passed, but the UPSTREAM token
+  was rejected), so the proxy kept treating the user as authenticated and bounced
+  `/login` → `/invoices` → 401 → `/login` … an infinite redirect loop (observed in
+  the server log as repeating `/invoices` 200 + `/api/invoices` 401 pairs).
+- **Root cause:** two independent expiries — the JWE cookie lifetime vs. the
+  upstream token's actual validity — can diverge (revoked/rejected token). Treating
+  a 401 as a client-only concern ignored the server-side cookie that the proxy
+  trusts.
+- **Rule going forward:** on an upstream **401/403** from any BFF data route, the
+  route MUST `clearSession()` (see `isUpstreamAuthError`) so the cookie the proxy
+  trusts is dropped; only then does the client's global redirect to `/login` stick.
+  Handle the redirect once, centrally — react-query `QueryCache`/`MutationCache`
+  `onError` in `providers.tsx` (guard `window` + not-already-on-login). Never add a
+  per-screen 401 handler (double-fires). A transient upstream **5xx** must NOT
+  clear the cookie (don't log users out on an outage). Any new data route inherits
+  both behaviors by copying the invoice/profile route's `catch`.
+- **Update (refresh added):** the clear-on-401 is now the LAST resort inside
+  `callWithSession` — it first tries a refresh-token renewal and only clears if that
+  fails. Routes no longer clear directly; they wrap their upstream call in
+  `callWithSession`. See L10.
+
+## L10 — On refresh, renew the org token too, not just the access token (2026-07-12)
+
+- **Mistake risk:** a naive refresh flow exchanges the refresh token for a new
+  `access_token` and reuses the STORED `orgToken`. But the 101 Digital org token
+  (`memberships[0].token`) is a separate JWT with its OWN expiry — reusing a stale
+  one means the retried call still 401s, so "silent refresh" silently fails.
+- **Root cause:** treating the session as having one expiry when it actually has
+  two independent credentials (access token + org token).
+- **Rule going forward:** `refreshSession` rebuilds the WHOLE session through the
+  same `buildSessionFromAccessToken` path as login — i.e. after refreshing the
+  access token it re-calls `/users/me` to fetch a fresh org token. Also: the
+  upstream ROTATES the refresh token on every exchange, so always persist the new
+  `refresh_token` from the response (fall back to the old one only if omitted), or
+  the next refresh uses a dead token.
+
+## L11 — A rotating refresh token REQUIRES single-flight, or concurrent 401s log the user out (2026-07-12)
+
+- **Mistake:** `callWithSession` refreshed inline on a 401 with no de-duplication.
+  Because the refresh token rotates (L10), two concurrent authenticated requests
+  sharing the same just-expired cookie (two tabs, rapid Prev/Next paging, session
+  restore mounting /invoices + /profile) each ran their own refresh with the SAME
+  token. The first rotated it; the second's token was now dead → its refresh
+  returned null → `clearSession()` → the user was force-logged-out despite a valid
+  renewed session existing a millisecond earlier. Found by 3 independent review
+  agents (security, correctness, performance) — a strong signal.
+- **Root cause:** treating a single-use, rotating credential as if concurrent
+  callers could each consume it independently.
+- **Rule going forward:** any refresh of a ROTATING token must be single-flight —
+  cache the in-flight refresh promise keyed by the token so concurrent callers
+  await ONE exchange and all receive the SAME new session (`refreshSessionOnce` in
+  `upstream-request.ts`). This collapses N refreshes to 1 and removes the rotation
+  race. Caveat: per-process only (like the rate limiter); a multi-instance deploy
+  needs a shared coordinator. Test it by driving two concurrent `callWithSession`
+  calls and asserting `refreshSession` ran exactly once.
+
+## L12 — Cross-tab auth sync must HARD-navigate, not soft-navigate (2026-07-12)
+
+- **Mistake:** `SessionSync` reacted to a cross-tab login/logout `storage` event by
+  calling `router.replace(target) + router.refresh()` (a SOFT navigation). The
+  session cookie had just changed in ANOTHER tab, but Next 16's client Router Cache
+  can serve the STALE cached version of the target route (e.g. a previously-cached
+  `/invoices` that had redirected to `/login`), so the other tab appeared to "not
+  update". Reported by the user THREE times.
+- **Root cause:** a soft navigation trusts the client Router Cache, which does not
+  know the cookie changed out-of-band in a different tab. `router.refresh()` does
+  not reliably win the race.
+- **Rule going forward:** any navigation triggered by an OUT-OF-BAND session change
+  (cross-tab sync, global 401 handler) must be a HARD navigation
+  (`window.location.assign(target)`), which re-hits the proxy with the CURRENT
+  cookie and always renders the correct page. The global 401 handler already did
+  this; `SessionSync.go()` now does too. Verified in-browser: a matching `storage`
+  broadcast hard-navigates the other tab; a non-matching value does not.
+
+## L13 — The session cookie/JWE must OUTLIVE the access token, or refresh is dead code (2026-07-12)
+
+- **Mistake:** the JWE `exp` and the cookie `maxAge` were both set to the ACCESS
+  token's `expires_in` (1h, hard-capped at 1h). So at normal access-token expiry
+  the cookie AND the JWE died at the same instant — the proxy/`openSession`
+  dropped the session BEFORE any request could reach `callWithSession` to refresh.
+  The entire refresh-token + single-flight machinery (L10/L11) only ever fired on
+  an EARLY upstream 401, never on normal expiry. Every user was force-logged-out
+  hourly despite holding a valid refresh token. Found by an independent review and
+  confirmed against the live sandbox (`expires_in: 3600`, no `refresh_token_expires_in`).
+- **Root cause:** conflating two independent clocks — the short access-token
+  lifetime vs. the longer session/refresh lifetime.
+- **Rule going forward:** the cookie `maxAge` and JWE `exp` = a SESSION lifetime
+  (`SESSION_MAX_AGE_SECONDS`, a sliding idle timeout), DECOUPLED from the access
+  token's `expires_in`. The access-token expiry lives only as the `expiresAt`
+  claim (informational / for optional proactive refresh); `openSession` must still
+  return a session whose `expiresAt` is in the past so `callWithSession` gets the
+  chance to refresh. Regression guard: a test that seals with a past `expiresAt`
+  and asserts `openSession` returns the session (not null).
+
+## L14 — Audit logs must use a non-PII id, not the user's name/phone (2026-07-12)
+
+- **Mistake:** `logger.audit("LOGIN_SUCCESS", { userName })` logged a person's name
+  at info level. The redaction covers tokens/emails/`+`-prefixed phones, but NOT
+  names, NOT the `userName` key, and NOT a bare (no `+`) phone number — and the
+  101 Digital login username IS a bare phone number, which `extractUserName` uses
+  as the fallback when the profile has no name. So real PII landed in logs
+  (checklist §6).
+- **Rule going forward:** audit-log a stable NON-PII identifier (`userId` UUID +
+  `organisationId`), never the display name or anything derived from the username.
+  Don't rely on the value-redactor to catch PII you chose to log. Regression guard:
+  assert the LOGIN_SUCCESS audit context contains userId/organisationId and does
+  NOT contain the name.
+
+## L15 — Defensive envelope parsing must CHECK before it UNWRAPS (2026-07-12)
+
+- **Mistake:** `normalizeInvoiceList` did `const body = asRecord(root.data ?? data)` and
+  THEN looked for `body.invoices`/`body.data`. For the single-level `{data:[…],paging}`
+  envelope (the repo's OWN `PaginatedResponse` shape), `root.data` is the array, so
+  `body` became the array, `body.invoices` was undefined, and the list silently
+  normalized to EMPTY with `total:0` — no error, no toast. The `Array.isArray(body.data)`
+  branch only ever fired for the rare double-nested `{data:{data:[…]}}`, so the case that
+  looked handled was dead. Found by an independent review; the branch was untested (L8).
+- **Root cause:** unwrapping one `.data` level unconditionally destroys the information
+  needed to detect that `.data` WAS the payload.
+- **Rule going forward:** in a tolerant normalizer, test each candidate shape against the
+  ROOT before unwrapping (`Array.isArray(root.data)` before descending into it), and add a
+  test for EVERY envelope the code claims to accept — including the one the project's own
+  types describe. A "defensive" parser that silently returns empty is worse than a throw.
+
+## L16 — A new list param needs updating THREE serializers, not one (2026-07-12)
+
+- **Mistake:** the date-range filter (`fromDate`/`toDate`) was added to `toBrowserQuery`
+  (URL state) and `toUpstreamSearchParams` (server→upstream) but NOT to `toRequestParams`
+  in `page-actions/invoice-list-actions.ts` (browser→BFF axios params). Axios builds
+  the query only from that object (it does NOT read window.location), so the browser
+  never sent the dates: the URL showed the filter "applied", react-query refetched (the
+  dates are in the cache key), but the BFF got no date params → the list came back
+  UNFILTERED. Silent wrong data. The unit tests missed it because they mocked
+  `useInvoiceListQuery` and only tested the URL/upstream serializers — the browser→BFF
+  seam (`toRequestParams`) had zero coverage (L8 again).
+- **Rule going forward:** an invoice-list param lives in THREE places that must stay in
+  sync — `toBrowserQuery` (URL), `toRequestParams` (browser→BFF request), and
+  `toUpstreamSearchParams` (BFF→upstream). Adding one means editing all three, and
+  `invoice-list-actions.test.ts` must assert the outgoing request includes it (don't
+  mock the seam away).

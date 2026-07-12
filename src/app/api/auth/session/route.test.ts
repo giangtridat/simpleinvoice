@@ -21,6 +21,7 @@ describe("GET /api/auth/session", () => {
   it("returns only { user } (no token) for a valid session", async () => {
     getSession.mockResolvedValue({
       accessToken: "SECRET-ACCESS", // ALLOW_FAKE_SECRET
+      refreshToken: "SECRET-REFRESH", // ALLOW_FAKE_SECRET
       orgToken: "SECRET-ORG", // ALLOW_FAKE_SECRET
       organisationId: "org-1",
       userName: "Jane",

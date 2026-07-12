@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Button } from "@/components/atoms/button";
 import { APP_ROUTES } from "@/constants/app-constants";
 import { logoutRequest } from "@/page-actions/auth-actions";
 
@@ -25,14 +26,14 @@ export function LogoutButton() {
   }
 
   return (
-    <button
+    <Button
       type="button"
+      variant="secondary"
       onClick={handleLogout}
-      disabled={isPending}
-      aria-busy={isPending || undefined}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60"
+      isLoading={isPending}
+      loadingText="Signing out…"
     >
-      {isPending ? "Signing out…" : "Sign out"}
-    </button>
+      Sign out
+    </Button>
   );
 }

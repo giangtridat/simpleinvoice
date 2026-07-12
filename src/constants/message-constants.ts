@@ -38,7 +38,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ERROR_CODES.NOT_FOUND]: "The requested resource was not found.",
   [ERROR_CODES.RATE_LIMITED]: "Too many attempts. Please wait a moment and try again.",
   [ERROR_CODES.UPSTREAM_UNAVAILABLE]:
-    "The service is temporarily unavailable. Please try again later.",
+    "A system error occurred. Please try again later, or contact support if it persists.",
 };
 
 /** User-facing success messages, kept here so all UI copy lives in one place. */
