@@ -49,6 +49,42 @@ export const INVOICE_DATE_RANGE_QUERY = {
   ALL: "all",
 } as const;
 
+/** Supported invoice currencies and units accepted by the create form. */
+export const INVOICE_CURRENCIES = ["GBP", "USD", "EUR", "SGD", "AUD"] as const;
+export const INVOICE_CURRENCY_OPTIONS = INVOICE_CURRENCIES.map((currency) => ({
+  value: currency,
+  label: currency,
+}));
+export const INVOICE_ITEM_UOMS = ["EA", "HOUR", "DAY", "KG"] as const;
+export const INVOICE_ITEM_UOM_OPTIONS = INVOICE_ITEM_UOMS.map((itemUOM) => ({
+  value: itemUOM,
+  label: itemUOM,
+}));
+
+/** Addresses collected for an invoice customer are billing addresses. */
+export const INVOICE_ADDRESS_TYPE_BILLING = "BILLING" as const;
+
+/** Server-enforced create-invoice bounds. */
+export const INVOICE_CREATE_LIMITS = {
+  SHORT_TEXT: 100,
+  DESCRIPTION: 500,
+  EMAIL: 254,
+  MOBILE: 20,
+  QUANTITY: 1_000_000,
+  RATE: 1_000_000_000,
+  // Bank fields — mirror the shapes in regex-constants (SORT_CODE/ACCOUNT_NUMBER):
+  // sort code renders as `NN-NN-NN` (6 digits, 8 chars); account is 6–18 digits.
+  SORT_CODE_DIGITS: 6,
+  SORT_CODE_MAX: 8,
+  ACCOUNT_NUMBER_MAX: 18,
+  COUNTRY_CODE: 2,
+  // The upstream `invoiceNumber` / `invoiceReference` columns reject anything
+  // longer than 50 chars — and it surfaces as a MISLEADING 500 "Connection to
+  // Database Error", not a 400. Sandbox-verified: 49 chars → 201, 51 chars → 500.
+  // Server-generated identifiers must stay at or under this.
+  IDENTIFIER: 50,
+} as const;
+
 /**
  * Whitelisted sort fields — anything else (incl. a stale `CREATED_DATE` deep link)
  * falls back to the default. Only fields that map to a VISIBLE, sortable column are

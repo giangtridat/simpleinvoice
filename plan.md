@@ -129,7 +129,7 @@ checklist, lessons-learned).
 - **Gate:** independent review + pentest (input-attack / whitelisting).
 - ⚠️ Confirm the real invoice-service list-response shape and adjust `normalizeInvoiceList`.
 
-### Phase 3 — Create Invoice (1 session)
+### Phase 3 — Create Invoice ✅ (done)
 
 - `POST /api/invoices` handler + server-side schema validation
   (positive amounts, valid dates via dayjs, dueDate ≥ invoiceDate, email/phone format).

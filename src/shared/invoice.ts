@@ -8,6 +8,68 @@
  * JSON. Confirm/adjust the mapping against the real sandbox response.
  */
 import type { InvoiceOrdering, InvoiceSortField, InvoiceStatus } from "@/constants/app-constants";
+import type { CreateInvoiceField } from "@/constants/invoice-field-constants";
+
+/**
+ * The flat form/BFF shape: one string per create-invoice field. Derived from the
+ * field registry so it can never drift from the required-list / labels / focus
+ * order (see `constants/invoice-field-constants.ts`).
+ */
+export type CreateInvoiceInput = Record<CreateInvoiceField, string>;
+
+export interface CreateInvoiceResult {
+  invoiceNumber: string;
+  invoiceReference: string;
+}
+
+export interface UpstreamInvoicePayload {
+  invoices: [
+    {
+      bankAccount: {
+        bankId: string;
+        sortCode: string;
+        accountNumber: string;
+        accountName: string;
+      };
+      customer: {
+        firstName: string;
+        lastName: string;
+        contact: { email: string; mobileNumber: string };
+        addresses: [
+          {
+            premise: string;
+            countryCode: string;
+            postcode: string;
+            county: string;
+            city: string;
+            addressType: "BILLING";
+          },
+        ];
+      };
+      documents: [];
+      invoiceReference: string;
+      invoiceNumber: string;
+      currency: string;
+      invoiceDate: string;
+      dueDate: string;
+      description: string;
+      customFields: [];
+      extensions: [];
+      items: [
+        {
+          itemReference: string;
+          description: string;
+          quantity: number;
+          rate: number;
+          itemName: string;
+          itemUOM: string;
+          customFields: [];
+          extensions: [];
+        },
+      ];
+    },
+  ];
+}
 
 /** A normalized invoice row for the list view. */
 export interface Invoice {

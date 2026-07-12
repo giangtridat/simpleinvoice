@@ -56,6 +56,17 @@ export function DashboardLayout({ userName, currentRoute, children }: DashboardL
             >
               Invoices
             </Link>
+            <Link
+              href={APP_ROUTES.INVOICE_CREATE}
+              aria-current={currentRoute === APP_ROUTES.INVOICE_CREATE ? "page" : undefined}
+              className={`focus-ring rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                currentRoute === APP_ROUTES.INVOICE_CREATE
+                  ? "bg-indigo-50 text-indigo-700"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950"
+              }`}
+            >
+              Create invoice
+            </Link>
           </nav>
 
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">

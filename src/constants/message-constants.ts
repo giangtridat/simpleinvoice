@@ -10,6 +10,10 @@
  *    `message` is the human text and may be localised later without touching code.
  */
 import { HTTP_STATUS } from "./http-constants";
+import {
+  CREATE_INVOICE_FIELD_LABELS,
+  type CreateInvoiceField,
+} from "./invoice-field-constants";
 
 export const ERROR_CODES = {
   UNKNOWN: "UNKNOWN",
@@ -60,7 +64,40 @@ export const VALIDATION_MESSAGES = {
   USERNAME_REQUIRED: "Username is required.",
   PASSWORD_REQUIRED: "Password is required.",
   PASSWORD_TOO_SHORT: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+  // Create-invoice form — generic fallbacks; prefer the per-field builders below.
+  REQUIRED: "This field is required.",
+  TEXT_TOO_LONG: "This value is too long.",
+  // Type-specific messages (each field/error type gets its own copy).
+  EMAIL_INVALID: "Enter a valid email address.",
+  MOBILE_INVALID: "Enter a valid phone number in international format (e.g. +6591234567).",
+  CURRENCY_INVALID: "Select a valid currency.",
+  UOM_INVALID: "Select a valid unit of measure.",
+  COUNTRY_CODE_INVALID: "Enter a valid 2-letter country code (e.g. GB).",
+  SORT_CODE_INVALID: "Enter a sort code as three pairs of digits (e.g. 09-01-01).",
+  ACCOUNT_NUMBER_INVALID: "Enter an account number using 6–18 digits only.",
+  DATE_INVALID: "Enter a valid date.",
+  DUE_BEFORE_INVOICE: "Due date cannot be before the invoice date.",
+  QUANTITY_INVALID: "Enter a valid quantity (up to 3 decimal places).",
+  QUANTITY_POSITIVE: "Quantity must be greater than 0.",
+  QUANTITY_TOO_LARGE: "Quantity exceeds the allowed maximum.",
+  RATE_INVALID: "Enter a valid amount (up to 2 decimal places).",
+  RATE_POSITIVE: "Rate must be greater than 0.",
+  RATE_TOO_LARGE: "Rate exceeds the allowed maximum.",
+  // Shown once at the top of the form (the Alert) when a submit is blocked.
+  FORM_HAS_ERRORS: "Please correct the highlighted fields and try again.",
 } as const;
+
+/** "<Field> is required." — per-field required message. */
+export function requiredFieldMessage(field: CreateInvoiceField): string {
+  const label = CREATE_INVOICE_FIELD_LABELS[field];
+  return label ? `${label} is required.` : VALIDATION_MESSAGES.REQUIRED;
+}
+
+/** "<Field> is too long." — per-field length message. */
+export function textTooLongMessage(field: CreateInvoiceField): string {
+  const label = CREATE_INVOICE_FIELD_LABELS[field];
+  return label ? `${label} is too long.` : VALIDATION_MESSAGES.TEXT_TOO_LONG;
+}
 
 export function getErrorMessage(code: ErrorCode): string {
   return ERROR_MESSAGES[code] ?? ERROR_MESSAGES.UNKNOWN;

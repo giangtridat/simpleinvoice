@@ -18,3 +18,11 @@ export const UPSTREAM_ENDPOINTS = {
   /** Invoice list / create. */
   INVOICES: "/invoice-service/1.0.0/invoices",
 } as const;
+
+/**
+ * Create-invoice requires the invoice-service to process synchronously so the
+ * BFF can return the result in one request/response (via the `Operation-Mode`
+ * header). Domain-specific header/value — not a generic web constant.
+ */
+export const UPSTREAM_OPERATION_MODE_HEADER = "Operation-Mode";
+export const UPSTREAM_OPERATION_MODE_SYNC = "SYNC";

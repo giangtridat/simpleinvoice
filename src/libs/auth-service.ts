@@ -122,8 +122,15 @@ async function buildSessionFromAccessToken(
   const { token: orgToken, organisationId } = extractMembership(meResponseData);
   if (!orgToken) throw new AuthError("No org token in membership response");
 
+  // Fail closed on a missing userId: it is the stable non-PII identity used for
+  // audit logging (L14) AND the per-user create rate-limit key. An empty id would
+  // collapse every such user onto one shared bucket (cross-user throttle/DoS) and
+  // write useless audit rows, so a session must never carry an empty identity.
+  const userId = extractUserId(meResponseData);
+  if (!userId) throw new AuthError("No userId in profile response");
+
   return {
-    userId: extractUserId(meResponseData),
+    userId,
     accessToken,
     refreshToken,
     orgToken,

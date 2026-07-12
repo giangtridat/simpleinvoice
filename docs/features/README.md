@@ -24,4 +24,5 @@ Use `_TEMPLATE.md` as the starting point. Add an index line below when you add a
 
 - [authentication.md](authentication.md) — Login / logout / session (Phase 1, done).
 - [invoice-list.md](invoice-list.md) — Invoice list: search / sort / filter / paginate (Phase 2, done).
+- [create-invoice.md](create-invoice.md) — Create invoice: validated form → BFF → invoice-service (Phase 3, done).
 - [user-profile.md](user-profile.md) — User profile: identity, verification, organisations (done).

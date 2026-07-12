@@ -260,3 +260,97 @@
   `toUpstreamSearchParams` (BFF→upstream). Adding one means editing all three, and
   `invoice-list-actions.test.ts` must assert the outgoing request includes it (don't
   mock the seam away).
+
+## L17 — A required-marker inside `<label>` pollutes the accessible name and breaks `getByLabelText` (2026-07-12)
+
+- **Mistake:** the shared `Label` atom rendered the required `*` marker INSIDE the
+  `<label>` element. `<label>`'s text content became `"Invoice description*"`, so
+  the control's accessible name was `"Invoice description*"` — and
+  `getByLabelText("Invoice description", { exact: true })` in the create-invoice
+  form tests could not find the field (3 tests failed). testing-library does NOT
+  strip `aria-hidden` text when computing the label for matching.
+- **Root cause:** decorative content placed inside the element that provides the
+  accessible name. Visual markup and the accessible name were conflated.
+- **Rule going forward:** keep decorative/required markers OUTSIDE the `<label>`
+  (a sibling `<span aria-hidden="true">*</span>`), so the label's accessible name
+  is exactly the field text. The input owns `aria-required`, so screen readers
+  still announce the required state. When a `getByLabelText(..., { exact: true })`
+  unexpectedly fails, check the label's real `textContent` for injected decorative
+  characters before touching the test — the defect is usually in the component's
+  a11y, not the query.
+
+## L18 — A misleading upstream 500 can hide OUR bug; a mapped 503 is not proof of an outage (2026-07-12)
+
+- **Mistake:** `generateInvoiceIdentifiers` built `INV-<Date.now()>-<uuid>`
+  (invoiceNumber = 54 chars) and `#<Date.now()>-<uuid>` (invoiceReference = 51
+  chars). The upstream `invoiceNumber`/`invoiceReference` columns cap at **50
+  chars**, and an over-length value surfaces as a **misleading `500 "Internal
+  Server Error due to Connection to Database Error"`** — NOT a 400. Our BFF
+  correctly collapses upstream 5xx → `UPSTREAM_UNAVAILABLE` (503), so every real
+  create silently failed with what looked like a sandbox outage. I initially
+  MIS-diagnosed it as a transient sandbox DB outage (a minimal body was 500ing
+  too — but that was a genuine, separate outage WINDOW that had since recovered).
+- **Root cause:** (a) a server-generated value whose length was never bounded to
+  the upstream's real constraint; (b) trusting an upstream error MESSAGE at face
+  value — a 500 "database error" was actually a length-validation failure.
+- **Rule going forward:** never trust the TEXT of an upstream 5xx to mean what it
+  says. When a create/write consistently 5xxs, bisect the payload against a
+  KNOWN-GOOD reference body (here: the Appendix-A sample) field-by-field before
+  concluding "their outage" — a field-value that flips 201→500 is OUR bug. Bound
+  every server-generated identifier to the upstream column limit
+  (`INVOICE_CREATE_LIMITS.IDENTIFIER = 50`, enforced with `.slice`), and ship a
+  regression test asserting the generated ids stay within it. Prove an "outage"
+  claim by showing the SAME body that fails also fails as the reference body —
+  otherwise assume the payload is at fault.
+
+## L19 — Map upstream errors safely for the CLIENT, but LOG the real cause for the server (2026-07-13)
+
+- **Mistake:** `bffErrorResponse` collapsed every upstream failure to a safe,
+  generic client message (`UPSTREAM_UNAVAILABLE`/503) but logged NOTHING
+  server-side. So when create-invoice repeatedly 503'd, the developer's terminal
+  showed only `POST /api/invoices 503` — the actual upstream status/body (the
+  50-char DB-error from L18) was invisible, and every debugging round required a
+  manual sandbox probe to recover what the server already knew.
+- **Root cause:** treating the error boundary as purely a client-response mapper;
+  the diagnostic information was discarded at the one place it was available.
+- **Rule going forward:** at the BFF error boundary, do BOTH — return the generic
+  mapped message to the client (never leak upstream text) AND `logger.error` the
+  upstream `status` + `data` (redacted) + a `context` label server-side. Routine
+  401/403 (session expiry) stays unlogged to avoid noise; 5xx/network/unexpected
+  4xx are logged. A safe client response and a silent server are not the same
+  thing — the server must remain diagnosable.
+
+## L20 — Never gate the success UI on post-success side effects (2026-07-13)
+
+- **Mistake:** the create-invoice form did `await mutateAsync()` then
+  `await queryClient.invalidateQueries()` BEFORE showing the success toast /
+  navigating, all inside one `try`. If the invalidation (or any post-success step)
+  rejected, control fell into the `catch`, which rendered a create FAILURE banner
+  and left the submit button stuck disabled — for an invoice that WAS actually
+  created. A real write reported as an error.
+- **Root cause:** conflating "did the write succeed?" with "did the follow-up
+  bookkeeping succeed?" in a single try/catch, and awaiting the bookkeeping before
+  confirming success.
+- **Rule going forward:** once the mutation resolves, treat the operation as
+  succeeded: show confirmation + navigate FIRST, then run refetch/invalidation as
+  fire-and-forget (`void queryClient.invalidateQueries(...)`), never awaited ahead
+  of the success UI. The `catch` must cover ONLY the mutation itself (return early
+  from it). Pair the async guard with a synchronous in-flight ref (set before the
+  first `await`) so a same-tick double submit can't fire two writes.
+
+## L21 — An identity used as a rate-limit key or audit id must FAIL CLOSED on empty (2026-07-13)
+
+- **Mistake:** `buildSessionFromAccessToken` threw on a missing org token but
+  TOLERATED a missing `userId` (`extractUserId` → `""`). When the create route
+  later keyed its per-user rate limit on `create:${session.userId}` and audited
+  with that id, an empty `userId` would collapse EVERY such user onto one shared
+  bucket (cross-user throttle/DoS) and write useless audit rows. Found by an
+  independent review of the just-added rate limit.
+- **Root cause:** a value that is merely informational in one place (display) is
+  security-relevant in another (a limiter key / an audit subject); tolerating it
+  empty is safe for the former but not the latter.
+- **Rule going forward:** any field used as a rate-limit key, an audit subject, or
+  an authorization decision must be non-empty by construction — validate it at the
+  session-build boundary and throw (fail closed) if absent, exactly like the org
+  token. Never let a blank identity flow into a keyed control. Regression guard: a
+  test that a profile with a valid org token but no `userId` is rejected.

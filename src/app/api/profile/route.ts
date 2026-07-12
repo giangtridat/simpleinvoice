@@ -34,6 +34,6 @@ export async function GET(): Promise<Response> {
     );
     return jsonNoStore(profile);
   } catch (error) {
-    return bffErrorResponse(error);
+    return bffErrorResponse(error, "GET /api/profile");
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/atoms/button";
@@ -14,6 +15,7 @@ import { QueryError } from "@/components/molecules/query-error";
 import { SearchBox } from "@/components/molecules/search-box";
 import { InvoiceTable } from "@/components/organisms/invoice-table";
 import {
+  APP_ROUTES,
   INVOICE_SORT_OPTIONS,
   INVOICE_STATUS_OPTIONS,
   type InvoiceSortField,
@@ -115,15 +117,23 @@ export function InvoiceListView() {
             Find, review and track every customer invoice from one place.
           </p>
         </div>
-        {!query.isPending && !query.isError ? (
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-600 shadow-sm">
-            <span aria-hidden className="size-2 rounded-full bg-emerald-500" />
-            <span>
-              <strong className="font-semibold text-zinc-950">{total.toLocaleString()}</strong>{" "}
-              total
-            </span>
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {!query.isPending && !query.isError ? (
+            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-600 shadow-sm">
+              <span aria-hidden className="size-2 rounded-full bg-emerald-500" />
+              <span>
+                <strong className="font-semibold text-zinc-950">{total.toLocaleString()}</strong>{" "}
+                total
+              </span>
+            </div>
+          ) : null}
+          <Link
+            href={APP_ROUTES.INVOICE_CREATE}
+            className="focus-ring inline-flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm shadow-indigo-200 transition-colors hover:bg-indigo-700"
+          >
+            Create invoice
+          </Link>
+        </div>
       </div>
 
       {/* Always-mounted live region so SR users hear loading/results/empty changes. */}

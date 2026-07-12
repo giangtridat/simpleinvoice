@@ -49,6 +49,7 @@ describe("authenticate", () => {
     });
     upstreamApiClient.get.mockResolvedValue({
       data: {
+        userId: "u-1",
         memberships: [{ token: "org-token", organisationId: "org-9" }],
         firstName: "Jane",
         lastName: "Doe",
@@ -56,6 +57,7 @@ describe("authenticate", () => {
     });
 
     const session = await authenticate("jane", "pw");
+    expect(session.userId).toBe("u-1");
     expect(session.accessToken).toBe("at");
     expect(session.refreshToken).toBe("rt");
     expect(session.orgToken).toBe("org-token");
@@ -67,7 +69,7 @@ describe("authenticate", () => {
   it("reads membership from a `{ data: { ... } }` wrapper and falls back to username", async () => {
     upstreamApiClient.post.mockResolvedValue({ data: { access_token: "at" } });
     upstreamApiClient.get.mockResolvedValue({
-      data: { data: { memberships: [{ token: "org-2" }] } },
+      data: { data: { userId: "u-1", memberships: [{ token: "org-2" }] } },
     });
 
     const session = await authenticate("jane", "pw");
@@ -77,7 +79,9 @@ describe("authenticate", () => {
 
   it("defaults the token lifetime when expires_in is missing or non-positive", async () => {
     upstreamApiClient.post.mockResolvedValue({ data: { access_token: "at", expires_in: 0 } });
-    upstreamApiClient.get.mockResolvedValue({ data: { memberships: [{ token: "o" }] } });
+    upstreamApiClient.get.mockResolvedValue({
+      data: { userId: "u-1", memberships: [{ token: "o" }] },
+    });
 
     const nowSeconds = Math.floor(Date.now() / 1000);
     const session = await authenticate("jane", "pw");
@@ -121,6 +125,13 @@ describe("authenticate", () => {
 
   it("throws AuthError when access_token is not a string", async () => {
     upstreamApiClient.post.mockResolvedValue({ data: { access_token: 12345 } });
+    await expect(authenticate("jane", "pw")).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it("fails closed when the profile has an org token but no userId (no empty identity)", async () => {
+    upstreamApiClient.post.mockResolvedValue({ data: { access_token: "at" } });
+    // Valid org token but missing userId — must NOT yield a session with userId "".
+    upstreamApiClient.get.mockResolvedValue({ data: { memberships: [{ token: "org-x" }] } });
     await expect(authenticate("jane", "pw")).rejects.toBeInstanceOf(AuthError);
   });
 });
@@ -180,7 +191,9 @@ describe("refreshSession", () => {
     upstreamApiClient.post.mockResolvedValue({
       data: { access_token: "new-at", expires_in: 3600 },
     });
-    upstreamApiClient.get.mockResolvedValue({ data: { memberships: [{ token: "new-ot" }] } });
+    upstreamApiClient.get.mockResolvedValue({
+      data: { userId: "u-1", memberships: [{ token: "new-ot" }] },
+    });
 
     const result = await refreshSession(staleSession);
     expect(result?.refreshToken).toBe("old-rt");

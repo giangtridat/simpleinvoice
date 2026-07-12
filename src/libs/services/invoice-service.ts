@@ -5,10 +5,21 @@
  */
 import "server-only";
 
-import { UPSTREAM_ENDPOINTS } from "@/constants/api-constants";
+import {
+  UPSTREAM_ENDPOINTS,
+  UPSTREAM_OPERATION_MODE_HEADER,
+  UPSTREAM_OPERATION_MODE_SYNC,
+} from "@/constants/api-constants";
 import { INVOICE_STATUSES, type InvoiceStatus } from "@/constants/app-constants";
 import { toUpstreamSearchParams } from "@/helpers/invoice-query";
-import type { Invoice, InvoiceListParams, InvoiceListResult } from "@/shared/invoice";
+import { buildCreateInvoicePayload, generateInvoiceIdentifiers } from "@/helpers/invoice-create";
+import type {
+  CreateInvoiceInput,
+  CreateInvoiceResult,
+  Invoice,
+  InvoiceListParams,
+  InvoiceListResult,
+} from "@/shared/invoice";
 import type { SessionPayload } from "@/shared/type";
 
 import { buildUpstreamAuthHeaders, getApiBaseUrl, upstreamApiClient } from "../upstream-client";
@@ -107,4 +118,22 @@ export async function fetchInvoices(
     headers: buildUpstreamAuthHeaders(session),
   });
   return normalizeInvoiceList(response.data, params);
+}
+
+/** Creates exactly one invoice and returns only non-sensitive identifiers. */
+export async function createInvoice(
+  session: SessionPayload,
+  input: CreateInvoiceInput,
+): Promise<CreateInvoiceResult> {
+  const identifiers = generateInvoiceIdentifiers();
+  const payload = buildCreateInvoicePayload(input, identifiers);
+  const url = `${getApiBaseUrl()}${UPSTREAM_ENDPOINTS.INVOICES}`;
+  await upstreamApiClient.post(url, payload, {
+    headers: {
+      ...buildUpstreamAuthHeaders(session),
+      [UPSTREAM_OPERATION_MODE_HEADER]: UPSTREAM_OPERATION_MODE_SYNC,
+      "Content-Type": "application/json",
+    },
+  });
+  return identifiers;
 }

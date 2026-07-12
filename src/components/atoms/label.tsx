@@ -15,17 +15,22 @@ export function Label({
   children,
   ...props
 }: LabelProps) {
+  // The required marker sits OUTSIDE <label> so the label's accessible name (and
+  // `getByLabelText`) is exactly the field name, not "Field name*". The input still
+  // owns `aria-required`, so screen readers announce the required state.
   return (
-    <label
-      className={`mb-1.5 block font-semibold text-zinc-700 ${size === "sm" ? "text-xs" : "text-sm"} ${className}`}
-      {...props}
-    >
-      {children}
+    <span className="mb-1.5 flex items-center gap-0.5">
+      <label
+        className={`block font-semibold text-zinc-700 ${size === "sm" ? "text-xs" : "text-sm"} ${className}`}
+        {...props}
+      >
+        {children}
+      </label>
       {required ? (
-        <span className="ml-0.5 text-red-600" aria-hidden="true">
+        <span className="text-red-600" aria-hidden="true">
           *
         </span>
       ) : null}
-    </label>
+    </span>
   );
 }
